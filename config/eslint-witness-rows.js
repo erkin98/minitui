@@ -689,4 +689,28 @@ for (const spec of ['vitest/config', 'vitest/node']) {
   );
 }
 
+// Shipped source: no console output and no file over 800 lines. Each row proves the rule fires on a
+// package's source path; the test-path rows prove the rules stop at shipped source.
+const LONG = (lines) =>
+  Array.from({ length: lines }, (_, i) => `export const n${i} = ${i};`).join('\n') + '\n';
+for (const pkg of PKGS) {
+  witness(
+    `${pkg} source: console call`,
+    src(pkg),
+    `export function f(): void {\n  console.log('x');\n}\n`,
+    ['no-console'],
+    ['no-console'],
+  );
+}
+witness(
+  'test file: console call allowed',
+  tst('exec'),
+  `export function f(): void {\n  console.log('x');\n}\n`,
+  [],
+  ['no-console'],
+);
+witness('exec source: 801 lines', src('exec'), LONG(801), ['max-lines'], ['max-lines']);
+witness('exec source: 800 lines allowed', src('exec'), LONG(800), [], ['max-lines']);
+witness('test file: 801 lines allowed', tst('exec'), LONG(801), [], ['max-lines']);
+
 export { LEAF, isWallRule, witnessRows };
