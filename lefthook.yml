@@ -32,6 +32,13 @@ pre-commit:
       glob: '{package.json,**/package.json}'
       run: pnpm exec syncpack lint
 
+commit-msg:
+  commands:
+    message:
+      # A conventional subject under 70 characters, and no attribution to an AI tool
+      # (scripts/check-commit-msg.mjs; its controls also run in `pnpm lint`).
+      run: node scripts/check-commit-msg.mjs {1}
+
 pre-push:
   # Run order, by priority (lower runs first; lefthook 1.8.2 sorts commands by priority and then by
   # name, and the order of this file does not count): syncpack 1, format 2, policy-fixtures 3, build 4,
