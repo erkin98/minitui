@@ -267,6 +267,16 @@ export default tseslint.config(
   // other half — replacement-mock bans; this is the type/async half.)
   ...tseslint.configs.recommendedTypeChecked,
   {
+    // Shipped source only: no console output (diagnostics go through the injected DiagnosticsPort) and
+    // no file longer than 800 lines. Tests and scripts are outside this block on purpose. Witness rows in
+    // config/eslint-witness-rows.js prove both rules fire on a source path and stay quiet on a test path.
+    files: ['packages/*/src/**/*.{ts,tsx,mts,cts}', 'apps/*/src/**/*.{ts,tsx,mts,cts}'],
+    rules: {
+      'no-console': 'error',
+      'max-lines': ['error', { max: 800 }],
+    },
+  },
+  {
     // JavaScript files take the same plugins and the DAG rule: without them the policy rules named below
     // are unknown to a .js/.mjs file (and a forbidden edge would pass in one). They carry no type
     // information, so none of the type-aware rules are enabled here.
