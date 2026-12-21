@@ -7,7 +7,9 @@
 
 A terminal agent that builds small apps on demand and runs them behind a permission gate and an OS sandbox.
 
-You say what you want: _merge these two videos_, _join the clips in this folder, intro first_. minitui does not paste a wall of shell at you, and it does not run code a model wrote. It assembles a small interactive form from a fixed, trusted catalog of components, draws it in your terminal, and runs the commands behind it only after the host has parsed them, checked them against a deny-first permission engine, and wrapped them in a sandbox.
+You say what you want: _merge these two videos_, _join the clips in this folder, intro first_. minitui does not paste a wall of shell at you, and today it does not run code a model wrote. It assembles a small interactive form from a fixed, trusted catalog of components, draws it in your terminal, and runs the commands behind it only after the host has parsed them, checked them against a deny-first permission engine, and wrapped them in a sandbox.
+
+Where it is going, decided and not built yet: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The catalog below is what ships today.
 
 > **Pre-release.** The packages and the `minitui` command are built and tested, and a full session has been run by hand on Linux. Intent routing, the kept-app library and apps beyond the video merge (renaming files by date, for one) are not built. Nothing is published, so the only way to run it is from source. See [Status](#status).
 
@@ -30,12 +32,14 @@ You say what you want: _merge these two videos_, _join the clips in this folder,
 <!-- prettier-ignore -->
 | Guarantee | Where it is enforced |
 |-|-|
-| The model cannot introduce code, only catalog elements and actions. | `catalog` allowlist, plus the structural and semantic checks in `spec`. |
+| Today the model cannot introduce code, only catalog elements and actions. | `catalog` allowlist, plus the structural and semantic checks in `spec`. |
+| Decided, not built: a model-written app runs only inside a closed engine (WebAssembly) that can call drawing, a question to minitui (the only way to read the picked folder) and the clock. | Nothing yet; the engine's own security tests, once it is built. |
 | The host, not the model, parses every shell command. Anything the parser does not model is denied. | `exec`: tree-sitter-bash with a positive allowlist of syntax node kinds. |
 | Decisions are deny-first, and a hard floor cannot be overridden, even in the most permissive approval mode: network-fetch tools, `rm` of `$HOME` or `/`, and reads of secret files. | `exec` permission engine. |
 | The consent box shows host-resolved values, never agent-written text, and a request that cannot be shown whole or holds invisible characters is denied. The text shown and the command spawned are read from the same resolved slots. | `exec` canonical-request check, `renderer-ink` overlay. |
 | Terminal output cannot drive your terminal. Escape and control sequences are stripped at a single chokepoint. | `sanitizer`, a zero-dependency leaf package. |
-| The sandbox fails closed. The probe reports "unsupported" when the runtime is missing, fails to load, or the OS is Windows, and the handle then refuses to wrap a command and refuses every gated action kind. The action router asks the handle before each action. | `exec` sandbox handle, built on sandbox-runtime. |
+| Today the sandbox fails closed. The probe reports "unsupported" when the runtime is missing, fails to load, or the OS is Windows, and the handle then refuses to wrap a command and refuses every gated action kind. The action router asks the handle before each action. | `exec` sandbox handle, built on sandbox-runtime. |
+| Decided, not built: the sandbox becomes optional in two modes chosen at start. In normal mode, without a sandbox an app only looks; in bypass mode, everything is allowed. The fixed refusal list stays on in every mode. | Nothing yet. |
 | Local actions in a mini-app can only change app state. They cannot log, exit, or run commands. | A state-only allowlist in the renderer boundary. |
 | Layering cannot silently erode. | Import-boundary lint at error level plus composite `tsc -b`, both in CI. |
 
@@ -57,7 +61,9 @@ Two ways of letting a model touch your machine, and both are bad:
 - **Generated shell** is opaque. Nobody reads a forty-flag `ffmpeg` line before pressing enter.
 - **Generated code** is unbounded. A script the model wrote can do anything the model, or whoever prompted it, wants.
 
-minitui takes a third route. The model never emits code. It emits a _declarative spec_ that can only name components and actions from a frozen catalog. The model proposes, and the host decides: the host parses the real command, shows you the resolved text (never the model's description of it), and enforces the policy.
+minitui takes a third route. In the code that ships today the model never emits code. It emits a _declarative spec_ that can only name components and actions from a frozen catalog. The model proposes, and the host decides: the host parses the real command, shows you the resolved text (never the model's description of it), and enforces the policy.
+
+The route its owner has decided, not built yet, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
 
 ### What a run looks like
 
@@ -85,7 +91,7 @@ flowchart TD
 The spec is the only thing the model produces, and it enters the host only through validation. Everything in the host box is minitui's own code. Steps 2 to 5 run today in the `minitui` command; routing and keeping are planned and not drawn (see [Status](#status)).
 
 1. **Route** (planned). Your intent is classified as a quick answer, a one-shot command, or a generated mini-app.
-2. **Generate.** For an app, the model streams a spec. Every element and action in it must exist in the catalog allowlist.
+2. **Generate (today).** For an app, the model streams a spec. Every element and action in it must exist in the catalog allowlist.
 3. **Validate.** The spec is checked structurally and semantically (do the bindings resolve, is the named state real) with a repair-and-retry loop before anything is drawn.
 4. **Render.** The validated spec mounts as an interactive terminal UI.
 5. **Gate and run.** When an action fires, the host parses the command itself, splits compound commands, refuses opaque substitution, and resolves the result against the permission engine. Approved commands run inside an OS sandbox. Output has its terminal control sequences stripped before it reaches the screen.
@@ -175,12 +181,12 @@ A pnpm and Turborepo monorepo. Dependencies point one way, and the build enforce
 | `@minitui/sanitizer` | The single strip for terminal control sequences. No dependencies. | built |
 | `@minitui/transport` | The ports between the model loop and everything else, with a local adapter. | built |
 | `@minitui/agent-core` | The model loop: streaming, retries, abort, loop guards, event stream. | built |
-| `@minitui/spec` | Streaming spec parse, structural and semantic validation, repair loop. | built |
-| `@minitui/catalog` | The frozen component and action allowlist, and the prompt derived from it. | built |
+| `@minitui/spec` | Streaming spec parse, structural and semantic validation, repair loop. | built; to retire once the closed engine is built |
+| `@minitui/catalog` | The frozen component and action allowlist, and the prompt derived from it. | built; to retire once the closed engine is built |
 | `@minitui/renderer-core` | The renderer port. No UI framework appears in its signature. | built |
 | `@minitui/renderer-ink` | The Ink implementation of that port, including the consent overlay. | built |
 | `@minitui/exec` | Shell parsing, permission engine, hard floor, grants store, sandbox handle (probe, wrap, policy checks, disposal), the local runner, the ffmpeg merge planner and the action router. The MCP client is planned. | partly built |
-| `@minitui/runtime-host` | Mounts a validated spec over the shared store, routes the actions a renderer raises (the consent values are read from live state), and owns the session's lifetime. | built |
+| `@minitui/runtime-host` | Mounts a validated spec over the shared store, routes the actions a renderer raises (the consent values are read from live state), and owns the session's lifetime. | built; to retire once the closed engine is built |
 | `@minitui/library` | Saving and relaunching kept apps. | planned |
 | `@minitui/cli` | The `minitui` command. The MCP wiring is planned. | partly built |
 | `@minitui/test-kit` | Shared test harnesses: real port doubles, a headless host, golden helpers and the merge fixtures. Private. | built |
@@ -189,7 +195,7 @@ A pnpm and Turborepo monorepo. Dependencies point one way, and the build enforce
 Two seams and one moat:
 
 - **The renderer swap boundary.** Only `renderer-ink` and the CLI may import `ink` or `react`. The rendering backend can change without touching the core.
-- **The no-code catalog seam.** The spec layer and the catalog are the only way the model's output reaches the screen.
+- **The no-code catalog seam (today).** The spec layer and the catalog are the only way the model's output reaches the screen. Decided, not built: a model-written app reaches the screen only through the closed engine.
 - **The exec moat.** Only `exec` may spawn processes or talk to tool servers. Only `agent-core` may import the model SDK.
 
 ## Built with
