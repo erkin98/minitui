@@ -10,11 +10,19 @@ const at = (name: string): string =>
 const manifest: Record<string, string> = JSON.parse(readFileSync(at('checksums.json'), 'utf8'));
 
 // The part of WebAssembly this file uses; the types this repository compiles against have none.
+interface Memory {
+  readonly buffer: ArrayBuffer;
+  grow(pages: number): number;
+}
 declare const WebAssembly: {
   readonly Module: {
     new (bytes: Uint8Array): object;
     imports(module: object): readonly { readonly module: string; readonly name: string }[];
   };
+  readonly Instance: new (
+    module: object,
+    imports: object,
+  ) => { readonly exports: { readonly memory: Memory } };
 };
 const importsOf = (bytes: Uint8Array): string[] =>
   WebAssembly.Module.imports(new WebAssembly.Module(bytes))
@@ -59,6 +67,25 @@ describe('the closed engine: the committed files', () => {
 
   it('the module imports the three doors and nothing else', () => {
     expect(importsOf(new Uint8Array(readFileSync(at('engine.wasm'))))).toEqual(DOORS);
+  });
+
+  it('the module can never hold more than 64 MB', () => {
+    const module = new WebAssembly.Module(new Uint8Array(readFileSync(at('engine.wasm'))));
+    const none = (): number => 0;
+    const { memory } = new WebAssembly.Instance(module, {
+      door: { draw: none, ask: none, now: none },
+    }).exports;
+    const PAGE = 65_536;
+    const left = (64 * 2 ** 20 - memory.buffer.byteLength) / PAGE;
+    expect(() => memory.grow(left + 1)).toThrow(RangeError);
+    memory.grow(left);
+    expect(memory.buffer.byteLength).toBe(64 * 2 ** 20);
+  });
+
+  it('the package ships the notices of the software in the module', () => {
+    const manifest: { files: string[] } = JSON.parse(readFileSync(at('../package.json'), 'utf8'));
+    expect(manifest.files).toEqual(['dist', 'THIRD_PARTY_NOTICES.md']);
+    expect(readFileSync(at('../THIRD_PARTY_NOTICES.md'), 'utf8')).toContain('quickjs-ng 0.18.0');
   });
 
   it('a module with a fourth import is told apart', () => {

@@ -2,7 +2,7 @@
   "build.sh": "87334bfc01c958d2371104dfce6dffd76472b3c24ac1f069ece830caa1298c9d",
   "child.mjs": "a9fe7db2be18b0cf886f22a67268c6fdb385f8355d4a196141fb0df45770104e",
   "engine.wasm": "b4f7417e45c82e1f635cb7ececd94705e1ebeeaeed57ab9cf218a89bc7cc1e02",
-  "glue.c": "fa3c261f51b26d5bfe0ea5166b093472251310d81fee76c89a93b68ee7e039d6",
+  "glue.c": "aba1d0155b3764efeeede1264b28b89c5676c7ec626980bf848307e9bf264a17",
   "vendor/quickjs-amalgam.c": "c58c7ee45ac100e89add606aa5a35ddd7648d8252835c5389b9439c9c9fcfc24",
   "vendor/quickjs.h": "6d3879c856551653a1c64fabe52d6d07dc84e97bac3df45848df626702fc30de"
 }

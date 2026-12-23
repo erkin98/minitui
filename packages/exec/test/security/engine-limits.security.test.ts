@@ -107,6 +107,24 @@ describe('an app that eats time or memory', () => {
   }, 60_000);
 });
 
+describe('memory', () => {
+  // Two limits hold this, 40 MB for the app's own data and 64 for the module as a whole, and either is
+  // enough: this goes red when both are gone. The module's own is tested with the engine's files.
+  it('an app may use 30 MB and not 45, and goes on after it was refused', async ({ bench }) => {
+    const run = bench.open({
+      code: `on((e) => { const kept = new Uint8Array(Number(e.key) * 2 ** 20); draw('has ' + kept.length / 2 ** 20); });`,
+    });
+    for (const [id, key] of ['30', '45', '30'].entries())
+      run.session.send({ type: 'key', key, id });
+    await until('three answers', () => run.dones.length === 5 || run.ends.length > 0);
+    expect(run.frames.map((f) => f.text)).toEqual([
+      'has 30',
+      'app error: InternalError: out of memory',
+      'has 30',
+    ]);
+  });
+});
+
 describe('questions', () => {
   it('a good app may read sixteen files on each of ten ticks', async ({ bench }) => {
     const run = bench.open({

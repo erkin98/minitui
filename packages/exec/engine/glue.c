@@ -127,8 +127,9 @@ static JSValue j_on(JSContext *c, JSValueConst t, int n, JSValueConst *a) {
   return JS_UNDEFINED;
 }
 
-// An error thrown by the app's own code becomes a frame, so the person sees why the screen stopped. A
-// rejected promise that nobody handles shows nothing.
+// An error thrown by the app's own code becomes a frame, so the person sees why the screen stopped. Three
+// kinds show nothing: a rejected promise that nobody handles, an error thrown in a queued microtask, and
+// a thrown value that cannot be turned into text.
 static void problem(void) {
   JSValue e = JS_GetException(cx);
   const char *s = JS_ToCString(cx, e);

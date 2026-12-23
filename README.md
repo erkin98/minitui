@@ -33,7 +33,7 @@ Where it is going: the model writes the whole small app as a program, and minitu
 | Guarantee | Where it is enforced |
 |-|-|
 | Today the model cannot introduce code, only catalog elements and actions. | `catalog` allowlist, plus the structural and semantic checks in `spec`. |
-| Built, not used by the product yet: a model-written app runs only inside a closed engine (WebAssembly) that can call drawing, a question to minitui (the only way to read the picked folder) and the clock. An app that uses too much time, memory or output is ended. | `exec` closed engine, with a hostile app, a broken engine and 29 ways to use up time and memory as its tests. |
+| Built, not used by the product yet: a model-written app runs only inside a closed engine (WebAssembly) that can call drawing, a question to minitui (the only way to read the picked folder) and the clock. An app that uses too much time or output is ended, and its memory is capped. | `exec` closed engine, with a hostile app, a broken engine and 29 ways to use up time and memory as its tests. |
 | The host, not the model, parses every shell command. Anything the parser does not model is denied. | `exec`: tree-sitter-bash with a positive allowlist of syntax node kinds. |
 | Decisions are deny-first, and a hard floor cannot be overridden, even in the most permissive approval mode: network-fetch tools, `rm` of `$HOME` or `/`, and reads of secret files. | `exec` permission engine. |
 | The consent box shows host-resolved values, never agent-written text, and a request that cannot be shown whole or holds invisible characters is denied. The text shown and the command spawned are read from the same resolved slots. | `exec` canonical-request check, `renderer-ink` overlay. |

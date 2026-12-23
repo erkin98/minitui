@@ -1,8 +1,8 @@
-// NOT YET WIRED into root `pack:check`: the `--offline` install below fails with
-// ERR_PNPM_NO_OFFLINE_META for `@anthropic-ai/sandbox-runtime@0.0.60`, whose resolution metadata is
-// not in the offline mirror the resolver reads. Until that is resolved, a run counts as passing when
-// every check before the install printed OK and the install fails with ERR_PNPM_NO_OFFLINE_META at
-// the `pnpm install --offline` step; any earlier failure is a defect of this script or the package.
+// NOT YET WIRED into root `pack:check`: the `--offline` install below fails, because pnpm's offline mirror
+// lacks what the resolver asks for. Which package it names first has changed with the state of the store
+// (`@anthropic-ai/sandbox-runtime`, `@pnpm/exe`, `pnpm`). Until that is resolved, a run counts as passing when
+// every check before the install printed OK and the failure is in that `pnpm install --offline` step; any
+// earlier failure is a defect of this script or the package.
 //
 // Published-artifact gate: pack exec (+ its internal workspace deps @minitui/types,
 // @minitui/renderer-core and @minitui/sanitizer) → assert the ten-file tarball, the manifest

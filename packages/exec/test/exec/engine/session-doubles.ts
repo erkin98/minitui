@@ -2,7 +2,7 @@
 // place, and a host of its own for what a test runner must not go through itself.
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,10 +30,23 @@ export function block(ms: number): void {
   while (performance.now() - start < ms);
 }
 
+/**
+ * A process that ended and was not collected by its parent still answers a signal. In a container whose first
+ * process collects nobody, the children of a killed minitui stay like that for ever.
+ */
+function ended(pid: number): boolean {
+  if (process.platform !== 'linux') return false;
+  try {
+    return /^\d+ \(.*\) [ZX] /s.test(readFileSync(`/proc/${String(pid)}/stat`, 'latin1'));
+  } catch {
+    return true;
+  }
+}
+
 export function gone(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return false;
+    return ended(pid);
   } catch {
     return true;
   }
