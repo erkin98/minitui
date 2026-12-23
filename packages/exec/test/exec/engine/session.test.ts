@@ -437,6 +437,14 @@ describe('a busy minitui', () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
 
+  // The child ends itself after five seconds. With all three given again it would do so first, and the
+  // reason would no longer say that the app was stuck.
+  it('is still the one that ends an app stuck at load, after such a stop', async ({ bench }) => {
+    const run = bench.open({ code: `for (;;);`, on: { onDone: () => block(3100) } });
+    await expectEnd(run, 'deadline');
+    expect(tagsOf(run)).toEqual(['module']);
+  });
+
   // Only just over the limit, so the time is not given again: these need the second look.
   const JUST_OVER = 1020;
 
