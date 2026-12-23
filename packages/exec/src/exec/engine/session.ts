@@ -97,7 +97,9 @@ interface Clock {
 /**
  * Calls `passed` when the limit is over and nobody stopped the clock. minitui may have been busy, with
  * the answer waiting in the pipe: so 50 ms more are given to read it, which an answer larger than the
- * pipe needs, and what the pipe holds at that moment is still read first.
+ * pipe needs, and what the pipe holds at that moment is still read first. A timer that comes late means
+ * that this whole process stood still, and perhaps the computer slept: then the child had no time either,
+ * and gets the limit again, once.
  */
 function clock(passed: () => void): Clock {
   let timer: NodeJS.Timeout | undefined;
@@ -109,12 +111,18 @@ function clock(passed: () => void): Clock {
   const look = (): void => {
     last = setImmediate(passed);
   };
+  const wait = (ms: number, again: boolean): void => {
+    const from = performance.now();
+    timer = setTimeout(() => {
+      const late = performance.now() - from - ms > SECOND_LOOK_MS;
+      if (late && again) wait(ms, false);
+      else timer = setTimeout(look, SECOND_LOOK_MS);
+    }, ms);
+  };
   return {
     start(ms) {
       stop();
-      timer = setTimeout(() => {
-        timer = setTimeout(look, SECOND_LOOK_MS);
-      }, ms);
+      wait(ms, true);
     },
     stop,
   };

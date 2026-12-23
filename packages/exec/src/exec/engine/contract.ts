@@ -31,6 +31,10 @@ export interface EngineSession {
 }
 
 export interface EngineCallbacks {
+  /**
+   * Text, line breaks and `ESC[…m` styles. A frame may end with a style still on, hidden text included:
+   * reset the style after each row, before anything of your own.
+   */
   onFrame(text: string, tag: EngineTag): void;
   onDone(hadFrame: boolean, tag: EngineTag): void;
   /**

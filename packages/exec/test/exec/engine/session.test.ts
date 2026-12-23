@@ -390,16 +390,17 @@ describe.concurrent('the time limit', () => {
 
 // One after another: each stops this whole process for a while.
 describe('a busy minitui', () => {
-  /** Keeps minitui busy right after the second key was written, for longer than its limit. */
+  /** Keeps minitui busy right after the second key was written, for longer than its limit of 1,000 ms. */
   async function busyAfterFirstKey(
     bench: Bench,
     app: { code: string } | { child: string },
+    busyMs = 1300,
     frameMs = 0,
   ) {
     const run = bench.open({
       ...app,
       on: {
-        onDone: (_, tag) => tag === 1 && block(1300),
+        onDone: (_, tag) => tag === 1 && block(busyMs),
         onFrame: (_, tag) => tag === 2 && block(frameMs),
       },
     });
@@ -413,22 +414,47 @@ describe('a busy minitui', () => {
     await busyAfterFirstKey(bench, { code: `on(() => draw('x'));` });
   });
 
-  it('does not end it when that answer is larger than the pipe', async ({ bench }) => {
+  it('does not end a good app that needs a moment more after minitui was stopped for a while', async ({
+    bench,
+  }) => {
+    // As after a computer slept: the time is over at once, and the child has not had it either.
     await busyAfterFirstKey(bench, {
-      code: `on(() => {
-        draw('z'.repeat(60000));
-        for (let i = 0; i < 16; i++) ask('{"op":"read","i":0' + ' '.repeat(60000) + '}');
-      });`,
+      child: hostile(
+        `if (body.includes('"id":2')) setTimeout(() => say(DONE), 1700); else say(DONE);`,
+      ),
     });
+  });
+
+  it('still ends an app that never answers after such a stop', async ({ bench }) => {
+    const run = bench.open({
+      child: hostile(`if (!body.includes('"id":2')) say(DONE);`),
+      on: { onDone: (_, tag) => tag === 1 && block(1300) },
+    });
+    run.session.send(key(1));
+    run.session.send(key(2));
+    const start = performance.now();
+    await expectEnd(run, 'deadline');
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  // Only just over the limit, so the time is not given again: these need the second look.
+  const JUST_OVER = 1020;
+
+  it('does not end it when that answer is larger than the pipe', async ({ bench }) => {
+    const code = `on(() => {
+      draw('z'.repeat(60000));
+      for (let i = 0; i < 16; i++) ask('{"op":"read","i":0' + ' '.repeat(60000) + '}');
+    });`;
+    await busyAfterFirstKey(bench, { code }, JUST_OVER);
   });
 
   it('reads the pipe before the second look decides, when minitui was busy again', async ({
     bench,
   }) => {
     // The frame is read first and drawing it takes long; the done comes while it is being drawn.
-    const answer = `if (body.includes('"id":2')) { say(msg('D', 'x')); setTimeout(() => say(DONE), 1700); }
+    const answer = `if (body.includes('"id":2')) { say(msg('D', 'x')); setTimeout(() => say(DONE), 1200); }
       else say(DONE);`;
-    await busyAfterFirstKey(bench, { child: hostile(answer) }, 1500);
+    await busyAfterFirstKey(bench, { child: hostile(answer) }, JUST_OVER, 600);
   });
 });
 
