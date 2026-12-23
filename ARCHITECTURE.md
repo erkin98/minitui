@@ -5,11 +5,12 @@ never emits code. It emits a declarative spec that can only name components and 
 action with a side effect passes a permission gate and runs inside an OS sandbox. This file is the structure and the
 rules that keep it that way. It describes structure and rules, not status.
 
-The owner has decided where this goes, and none of it is built yet: the model writes the whole small app as a program,
+The owner has decided where this goes: the model writes the whole small app as a program,
 and the app runs only inside a closed JavaScript engine (WebAssembly) that can call three things, drawing, a question to
 the host (the only way to read the folder the person picked) and the clock, and nothing else: no files, no network, no
-other programs. The catalog, the spec and the runtime host then retire. Where a rule below names the closed engine, it is
-marked "decided, not built"; every other rule describes the code as it is.
+other programs. The catalog, the spec and the runtime host then retire. The closed engine itself is built, in `exec`; no
+screen uses it yet, and the rest of this is marked "decided, not built" below. Every other rule describes the code as
+it is.
 
 Each rule below says what enforces it: a gate (a file that fails the build) or "convention" (people and reviewers). A
 convention that gets broken twice is a candidate for a gate.
@@ -25,12 +26,12 @@ Thirteen `@minitui/*` packages and one private app. Twelve packages and the app 
 |`sanitizer`|The one place terminal escape sequences are stripped|nothing internal|
 |`transport`|Message bus, state store, snapshot deltas|types, sanitizer|
 |`renderer-core`|The renderer port and the action-dispatch contracts|types|
-|`catalog`|The frozen allowlist of components and actions; spec validation (to retire once the closed engine is built)|types, renderer-core, sanitizer|
-|`spec`|The declarative spec format, streaming compile, semantic checks (to retire once the closed engine is built)|types, catalog|
+|`catalog`|The frozen allowlist of components and actions; spec validation (to retire once apps run in the closed engine)|types, renderer-core, sanitizer|
+|`spec`|The declarative spec format, streaming compile, semantic checks (to retire once apps run in the closed engine)|types, catalog|
 |`agent-core`|The model loop; the only package that talks to the model SDK|types, transport, spec, sanitizer|
-|`exec`|Shell parsing, the permission engine, the OS sandbox, the local runner and the action router|types, renderer-core, sanitizer|
+|`exec`|Shell parsing, the permission engine, the OS sandbox, the local runner, the action router and the closed engine for model-written apps (`startApp`)|types, renderer-core, sanitizer|
 |`renderer-ink`|The Ink implementation of the renderer port|types, renderer-core, catalog, sanitizer|
-|`runtime-host`|Mounts a validated spec over the one shared store, routes the actions a renderer raises, relaunch re-bind of typed parameters (to retire once the closed engine is built)|types, transport, spec, renderer-core|
+|`runtime-host`|Mounts a validated spec over the one shared store, routes the actions a renderer raises, relaunch re-bind of typed parameters (to retire once apps run in the closed engine)|types, transport, spec, renderer-core|
 |`test-kit` (private)|The shared test toolkit: a scripted model provider, a permission engine double, a tool registry, a headless host over the real Ink mount, golden helpers and the canonical merge fixtures. Never in a product bundle|types, spec, renderer-core, renderer-ink; its own tests also the catalog, `react` and `ink`|
 |`apps/cli` (private app)|The `minitui` bin and the composition root: the one place that names concrete implementations and wires them into a host; boot detection, terminal restore and the log file; its eval harness under `eval/`, which `src` and `bin` may not import, and `src/model-route.ts`, the route and the cleaner the entry and the harness share|every runtime package, not test-kit or integration-tests|
 |`integration-tests` (private, root `test/`)|The suites only a package that imports everything can run: the merge spine and the production composition end to end, the five cross-package security files, the render-local parity of the host and the renderer, and the pre-push gate list. Every suite runs in every test run; only the live sandbox row needs `RUN_E2E`|every package; no DAG zone. No package and not the app may import its suites or their support code|
@@ -47,9 +48,10 @@ The table follows `config/eslint-boundaries.js`. If they disagree, the config wi
    fixtures; its source may not. Enforced: `eslint.config.js` (restricted imports).
 2. **No-code catalog seam (today).** The agent can only produce specs whose every element and action is in the
    catalog. Nothing it writes is executed as code. Enforced: spec and catalog validation and their tests.
-   **Closed-engine seam (decided, not built).** A model-written app runs only inside the closed engine and can call only
-   drawing, the host's folder question and the clock. Convention until the engine's own security tests exist, then those
-   tests.
+   **Closed-engine seam (built, not used by the product yet).** A model-written app runs only through `exec`'s
+   `startApp`, inside the closed engine, and can call only drawing, the host's folder question and the clock. Enforced:
+   `packages/exec/test/security/closed-engine.security.test.ts` and `engine-limits.security.test.ts`; the module's
+   imports and hashes in `packages/exec/test/exec/engine/engine-files.test.ts`.
 3. **Exec moat.** Every command passes the host's own parse, the deny-first permission engine and the sandbox. Only
    `exec` may import `child_process`, the sandbox runtime or the MCP client; only `agent-core` may import the model
    SDK. Enforced: `eslint.config.js` (capability walls).
@@ -63,9 +65,11 @@ The table follows `config/eslint-boundaries.js`. If they disagree, the config wi
 |Parsing a shell command|`packages/exec/src/permission/shell`|The host parses; the agent never does. Anything not modelled is denied. Convention, with security tests.|
 |The hard floor|`packages/exec/src/permission/hard-floor.ts`|Secret reads, destructive removes of home or root, and network egress are refused even in the most permissive mode. Convention, with security tests.|
 |Secret paths|`packages/exec/src/permission/secret-paths.ts`|One list, shared by the floor, the saved grants and the sandbox. Convention.|
-|The sandboxed child's environment|`hardenChildEnv` in `packages/exec/src/sandbox/manager.ts`|An allowlist. Every spawn takes its environment from it. Convention, with tests. Decided, not built: the closed engine's child starts with an empty environment.|
+|The sandboxed child's environment|`hardenChildEnv` in `packages/exec/src/sandbox/manager.ts`|An allowlist. Every spawn takes its environment from it. The closed engine's child starts with an empty one. Convention, with tests.|
 |Sandbox write and egress policy|`packages/exec/src/sandbox/config.ts`|Refuse a bad policy; never relax one. Convention, with tests.|
-|Running a local process|`packages/exec/src/exec/local-runner.ts`|The one wrap site: every spawn of a command is sandbox-wrapped, runs in its own process group, takes its environment from the wrap and reports its end back to the sandbox. The runner refuses a command that is not an absolute path, spawns the checked command as given, and bounds its event queue by pausing the child's output while the reader is behind. The one other spawn is the capability provider's probe (`packages/exec/src/exec/capabilities.ts`): the host-resolved ffmpeg with fixed list flags, unwrapped by design. The same provider's `statFile` answers missing for a path the hard floor protects, through the one import from `src/exec/` into `src/permission/`. Convention, with tests.| Decided, not built: the closed engine's start is exec's third spawn, with its options from the same builder, an empty environment and its own process group; it is not a gated command, and in the first version it runs without the OS sandbox, the engine being the wall.
+|Running a local process|`packages/exec/src/exec/local-runner.ts`|The one wrap site: every spawn of a command is sandbox-wrapped, runs in its own process group, takes its environment from the wrap and reports its end back to the sandbox. The runner refuses a command that is not an absolute path, spawns the checked command as given, and bounds its event queue by pausing the child's output while the reader is behind. The one other spawn is the capability provider's probe (`packages/exec/src/exec/capabilities.ts`): the host-resolved ffmpeg with fixed list flags, unwrapped by design. The same provider's `statFile` answers missing for a path the hard floor protects, through the one import from `src/exec/` into `src/permission/`. The third spawn is the closed engine's (next row). Convention, with tests.|
+|Running a model-written app|`packages/exec/src/exec/engine/session.ts`|The only owner of the app's process, timer and working folder. The start is not a gated command, and in the first version it runs without the OS sandbox: the WebAssembly module is the wall, Node's permission flags the second one. The child gets its program as text, an empty environment and one message at a time; it ends itself when one call takes 5 s, so a stuck app does not outlive minitui. What the child may say is decided in `turns.ts` and `wire.ts`, which touch no process; frames leave as text, line breaks and colours only. Convention, with security tests.|
+|The engine's files|`packages/exec/engine/`|The vendored quickjs-ng source, `glue.c`, the built `engine.wasm` and the child's program, with their hashes in `checksums.json`. A changed byte ends the build. `build.sh --check` rebuilds the module and compares it; it needs zig 0.17.1 and is run by hand. Enforced: `packages/exec/scripts/bundle-engine.mjs`.|
 |Running an action|`packages/exec/src/dispatch/router.ts`|The only public way to run an action: the sandbox guard, then the real path of the merge output's directory and the check that nothing is at the output name yet, then the permission engine, then the handler. The per-kind handlers stay internal. Enforced for the public names: `packages/exec/test/surface.test.ts`.|
 |Reading the merge slots|`readMergeSlots` in `packages/exec/src/permission/resolve-request.ts`|One reader of the merge parameters, used for the consent text and for the run, so the two cannot describe different commands. Convention, with tests.|
 |Text of a fault|`boundFaultText` in `packages/exec/src/dispatch/exec-local-handler.ts`|Every fault text exec builds is stripped of escapes and windowed here. Convention, with tests.|

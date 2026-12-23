@@ -21,13 +21,18 @@ function barrelExports(): string[] {
 }
 
 // The frozen public surface of the exec package, written inline rather than auto-snapshotted:
-// thirty-one names, fifteen values and sixteen type-only. A name that appears and a name that vanishes both
+// thirty-eight names, sixteen values and twenty-two type-only. A name that appears and a name that vanishes both
 // red, so a change to what consumers can import is a reviewed contract change, never a side effect.
 // probeSandbox, hardenChildEnv and the per-kind handlers are deliberately not here.
 const PUBLIC_SURFACE = [
   'ActionRouterDeps',
   'CallbackDeps',
   'CapabilityProvider',
+  'EngineCallbacks',
+  'EngineEnd',
+  'EngineEvent',
+  'EngineSession',
+  'EngineTag',
   'ExecLocalDeps',
   'LocalRunner',
   'MergeSpec',
@@ -41,6 +46,7 @@ const PUBLIC_SURFACE = [
   'SandboxProbe',
   'SandboxUnavailableError',
   'SandboxViolation',
+  'StartApp',
   'WrappedArgv',
   'buildFfmpegRun',
   'buildPermissionRequest',
@@ -56,6 +62,7 @@ const PUBLIC_SURFACE = [
   'parseFfmpegProgress',
   'parseShellCommand',
   'sanitizeUntrusted',
+  'startApp',
 ];
 
 describe('declaration surface golden', () => {

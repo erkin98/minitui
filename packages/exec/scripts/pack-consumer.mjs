@@ -150,7 +150,7 @@ try {
       files: ['probe.ts'],
     }),
   );
-  // The probe names every public export (fifteen values, sixteen types), so a dropped re-export reds
+  // The probe names every public export (sixteen values, twenty-two types), so a dropped re-export reds
   // TS2305 on the SHIPPED artifact.
   const PUBLIC_VALUES = [
     'SandboxUnavailableError',
@@ -168,11 +168,17 @@ try {
     'parseFfmpegProgress',
     'parseShellCommand',
     'sanitizeUntrusted',
+    'startApp',
   ];
   const PUBLIC_TYPES = [
     'ActionRouterDeps',
     'CallbackDeps',
     'CapabilityProvider',
+    'EngineCallbacks',
+    'EngineEnd',
+    'EngineEvent',
+    'EngineSession',
+    'EngineTag',
     'ExecLocalDeps',
     'LocalRunner',
     'MergeSpec',
@@ -185,6 +191,7 @@ try {
     'SandboxPolicy',
     'SandboxProbe',
     'SandboxViolation',
+    'StartApp',
     'WrappedArgv',
   ];
   const names = (list) => list.map((n) => `  ${n},\n`).join('');

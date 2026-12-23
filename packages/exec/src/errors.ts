@@ -23,3 +23,9 @@ export class BinNotFoundError extends MinituiError {
 export class FfmpegSpecError extends MinituiError {
   override readonly name = 'FfmpegSpecError';
 }
+
+// Closed engine error types.
+/** The picked folder could not be listed; thrown before any process starts. */
+export class EngineFolderError extends MinituiError {
+  override readonly name = 'EngineFolderError';
+}

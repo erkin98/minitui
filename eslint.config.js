@@ -254,6 +254,8 @@ export default tseslint.config(
       'apps/eslint-policy-fixture/**',
       // Compiled only by scripts/check-type-fixtures.mjs, where each must fail on its marked line.
       'packages/agent-core/type-fixtures/**',
+      // Hostile programs, read as text by the closed engine's tests and never imported.
+      'packages/exec/test/fixtures/engine/**',
       // Any local-only working-copy trees (absent in a clean clone) come from the
       // best-effort loader above; the rule set is untouched.
       ...localIgnores,
