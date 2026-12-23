@@ -24,6 +24,9 @@ export const sharedVitestConfig = defineConfig({
     // (floor-operands). The 5000ms vitest default is too tight for the plain run under load; the 20s
     // limit applies to both steps.
     testTimeout: 20_000,
+    // The suites start real processes, and people work on the machine that runs the hooks: with one worker
+    // for each core a run took all of them.
+    maxWorkers: 3,
     setupFiles: [fromRoot('./vitest.determinism.setup.ts')],
     coverage: {
       provider: 'v8',
