@@ -5,7 +5,7 @@
 // the `pnpm install --offline` step; any earlier failure is a defect of this script or the package.
 //
 // Published-artifact gate: pack exec (+ its internal workspace deps @minitui/types,
-// @minitui/renderer-core and @minitui/sanitizer) → assert the seven-file tarball, the manifest
+// @minitui/renderer-core and @minitui/sanitizer) → assert the ten-file tarball, the manifest
 // (concrete deps, @types/node shipped as a dependency, engines floor, exact exports) and the
 // declaration banner → install into a throwaway strict consumer with --offline → tsc (types:[],
 // lib ES2023, skipLibCheck:false) forces the WHOLE dist/index.d.ts to resolve with no ambient
@@ -64,8 +64,9 @@ try {
     name,
     pack(join(packagesDir, name.slice('@minitui/'.length))),
   ]);
-  // 2. Assert EXACTLY the seven intended files: exec is the one package that ships a runtime asset
-  // (the bash grammar and the parser runtime); pnpm pack adds the root LICENSE.
+  // 2. Assert EXACTLY the ten intended files: exec is the one package that ships runtime assets
+  // (the bash grammar, the parser runtime, and the closed engine with its notices); pnpm pack adds
+  // the root LICENSE.
   const files = execFileSync('tar', ['-tzf', tgz], { encoding: 'utf8' })
     .split('\n')
     .filter(Boolean)
@@ -73,6 +74,9 @@ try {
     .sort();
   const want = [
     'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'dist/child.mjs',
+    'dist/engine.wasm',
     'dist/index.d.ts',
     'dist/index.js',
     'dist/index.js.map',

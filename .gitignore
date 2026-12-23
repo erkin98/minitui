@@ -226,3 +226,6 @@ coverage/
 
 # the eval harness's run output
 apps/cli/eval/results/
+
+# engine build scratch, removed by build.sh unless it is killed
+packages/exec/engine/.build/

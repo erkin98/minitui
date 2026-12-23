@@ -1,4 +1,7 @@
 * text=auto eol=lf
 *.golden -text
 *.ansi -text
+# The closed engine: vendored source keeps its bytes (its hash is checked), the built module is binary.
+packages/exec/engine/vendor/** -text linguist-vendored
+*.wasm binary
 pnpm-lock.yaml linguist-generated=true

@@ -17,5 +17,6 @@ export default defineConfig({
   // ship the bundled bash grammar next to the dist so parser.ts resolves it at runtime. Delegate to
   // the package's own `bundle-grammars` script (pnpm runs it with cwd = the package dir, so the
   // ../../scripts relative path resolves deterministically regardless of tsup's onSuccess cwd).
-  onSuccess: 'pnpm bundle-grammars',
+  // The closed engine goes there the same way.
+  onSuccess: 'pnpm bundle-grammars && pnpm bundle-engine',
 });
