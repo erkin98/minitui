@@ -2,7 +2,7 @@
 '@minitui/agent-core': minor
 ---
 
-`redact` hides more. A test compares it with the earlier search on made-up texts, so that nothing hidden before is shown.
+`redact` hides more. A test compares it with the earlier search on made-up texts, so that nothing hidden before is shown; only a text that holds at least 31 of the 32 code points from U+FDD0 to U+FDEF, which are never characters, can show up to four characters in front of a key in an address.
 
 - Private keys in the form PGP writes, and a private key that stands right behind another key.
 - The host's own pattern hides its whole find, also where a general form covers a part of it.
