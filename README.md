@@ -9,7 +9,7 @@ A terminal agent that builds small apps on demand and runs them behind a permiss
 
 You say what you want: _merge these two videos_, _join the clips in this folder, intro first_. minitui does not paste a wall of shell at you, and today it does not run code a model wrote. It assembles a small interactive form from a fixed, trusted catalog of components, draws it in your terminal, and runs the commands behind it only after the host has parsed them, checked them against a deny-first permission engine, and wrapped them in a sandbox.
 
-Where it is going: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The engine is built and tested; the rest is not, and no screen uses it yet. The catalog below is what ships today.
+Where it is going: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The engine is built and tested, and so is the part that asks the model for the program. The rest is not, and no screen uses either yet. The catalog below is what ships today.
 
 > **Pre-release.** The packages and the `minitui` command are built and tested, and a full session has been run by hand on Linux. Intent routing, the kept-app library and apps beyond the video merge (renaming files by date, for one) are not built. Nothing is published, so the only way to run it is from source. See [Status](#status).
 
@@ -37,6 +37,7 @@ Where it is going: the model writes the whole small app as a program, and minitu
 | The host, not the model, parses every shell command. Anything the parser does not model is denied. | `exec`: tree-sitter-bash with a positive allowlist of syntax node kinds. |
 | Decisions are deny-first, and a hard floor cannot be overridden, even in the most permissive approval mode: network-fetch tools, `rm` of `$HOME` or `/`, and reads of secret files. | `exec` permission engine. |
 | The consent box shows host-resolved values, never agent-written text, and a request that cannot be shown whole or holds invisible characters is denied. The text shown and the command spawned are read from the same resolved slots. | `exec` canonical-request check, `renderer-ink` overlay. |
+| Built, not used by the product yet: a model that writes an app never learns the name of a file or folder, unless you type it or it stands in lines you showed. Of a folder it learns how many files of which kinds there are, their months and their size; of a file's text, at most twelve lines of one file, the same lines you would see and agree to first. Your own API key is taken out of everything that is sent. | The writer in `agent-core`, with tests that look for planted names and keys in the request. |
 | Terminal output cannot drive your terminal. Escape and control sequences are stripped at a single chokepoint. | `sanitizer`, a zero-dependency leaf package. |
 | Today the sandbox fails closed. The probe reports "unsupported" when the runtime is missing, fails to load, or the OS is Windows, and the handle then refuses to wrap a command and refuses every gated action kind. The action router asks the handle before each action. | `exec` sandbox handle, built on sandbox-runtime. |
 | Decided, not built: the sandbox becomes optional in two modes chosen at start. In normal mode, without a sandbox an app only looks; in bypass mode, everything is allowed. The fixed refusal list stays on in every mode. | Nothing yet. |
@@ -49,6 +50,7 @@ Where it is going: the model writes the whole small app as a program, and minitu
 - **Interpreters and `find`.** The engine cannot model what `python -c` or `find -exec` will do, so it never lifts an ask for them, and the promise rests on the sandbox.
 - **The floor is a list, not a proof.** It names the common secret files, key types and network tools, and it reads the text of a command. Equivalent spellings it does not name are caught only by the sandbox, which is why the sandbox is the control and the floor is a second layer.
 - **Platforms.** Linux and macOS are the targets. Windows is not supported: the sandbox handle refuses gated execution there before it loads the runtime. Ubuntu 26.04 is not supported yet: its AppArmor profile for bubblewrap (`bwrap-userns-restrict`) leaves the sandbox's inner stage without capabilities, so the sandbox cannot start and minitui refuses every gated action there. Linux sessions have been run by hand. On macOS 15 the test suites and the live sandbox suites pass in CI; no session has been run there by hand.
+- **Hidden secrets are a list too.** Secrets are looked for in text on its way to the model by their known forms and by the names in front of them (`password: ...`). A secret of another form, under another name, is not found. Some harmless text is hidden with them, such as a template value behind `password:`.
 - **End to end.** Each guarantee above is tested at its own boundary, and the integration suites run the packages together with stand-ins for the model, the process spawn and the output file. A full session with a real model, the consent box and a merge under a live sandbox has been run by hand on Linux through the built `minitui` command. It has not been run on macOS, and no automated test calls a real model. Below that, the runner and router have merged two clips with audio under the sandbox on Linux, and refused a second merge to the same output, a write outside the merge policy, and a dispatch after an abort.
 
 ### Reporting a vulnerability
@@ -64,7 +66,7 @@ Two ways of letting a model touch your machine, and both are bad:
 
 minitui takes a third route. In the code that ships today the model never emits code. It emits a _declarative spec_ that can only name components and actions from a frozen catalog. The model proposes, and the host decides: the host parses the real command, shows you the resolved text (never the model's description of it), and enforces the policy.
 
-The route its owner has decided, of which only the engine is built, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
+The route its owner has decided, of which the engine and the part that asks the model for a program are built, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
 
 ### What a run looks like
 
@@ -181,7 +183,7 @@ A pnpm and Turborepo monorepo. Dependencies point one way, and the build enforce
 | `@minitui/types` | Shared schemas and value types. | built |
 | `@minitui/sanitizer` | The single strip for terminal control sequences. No dependencies. | built |
 | `@minitui/transport` | The ports between the model loop and everything else, with a local adapter. | built |
-| `@minitui/agent-core` | The model loop: streaming, retries, abort, loop guards, event stream. | built |
+| `@minitui/agent-core` | The model loop: streaming, retries, abort, loop guards, event stream. The writer, one call that asks the model for a whole app, is built and not used yet. | built |
 | `@minitui/spec` | Streaming spec parse, structural and semantic validation, repair loop. | built; to retire once apps run in the closed engine |
 | `@minitui/catalog` | The frozen component and action allowlist, and the prompt derived from it. | built; to retire once apps run in the closed engine |
 | `@minitui/renderer-core` | The renderer port. No UI framework appears in its signature. | built |

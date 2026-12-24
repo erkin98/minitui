@@ -64,6 +64,29 @@ describe('createModelRoute', () => {
   });
 });
 
+describe('the provider of the route', () => {
+  it('sends a call of its own through the same fetch, to the fixed endpoint', async () => {
+    const urls: string[] = [];
+    const { provider } = createModelRoute({
+      apiKey: KEY,
+      modelId: 'test-model',
+      diagnostics: noopDiagnostics,
+      redactionPolicy: keyRedactionPolicy(KEY),
+      fetch: (input) => {
+        urls.push(urlOf(input));
+        return Promise.reject(new Error('this fetch answers no request'));
+      },
+    });
+    const request = {
+      messages: [{ role: 'user', content: 'hi' }],
+      config: { model: 'm' },
+    } as const;
+    for await (const chunk of provider.streamChat(request, new AbortController().signal))
+      void chunk;
+    expect(urls).toEqual(['https://api.anthropic.com/v1/messages']);
+  });
+});
+
 describe('keyRedactionPolicy', () => {
   it('removes a key that holds regular-expression characters, and nothing else', () => {
     const odd = 'sk-a.b*c+d(e)[f]';
