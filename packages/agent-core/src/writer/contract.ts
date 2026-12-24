@@ -50,7 +50,8 @@ export interface WriteFacts {
  * escape codes removed and the person's own key hidden, and can still hold line breaks or a mark that turns the
  * reading direction: the screen that puts one on a row sees to that. `usd` is what the call counts as spent, as it
  * stands in the store. When the store itself fails half way, the two can differ: the store may then count a call
- * that was not made, or already hold its real cost. Neither way counts less than was spent.
+ * that was not made, or already hold its real cost. Neither way counts less than this call cost. A try that was lost
+ * and that the SDK sent again is not counted on its own.
  */
 export type WriteResult =
   | ({

@@ -88,13 +88,14 @@ function keepName(path: string): void {
 }
 
 // On a line of its own whatever stands before it, and on the disk before this returns: a call may only be sent
-// after its hold would outlive a power loss.
+// after its hold would outlive a power loss. Only a hold makes the file: a cost alone in a new one would stop every
+// call from then on.
 function append(path: string, record: SpendRecord): void {
   try {
     const line = Buffer.from(`\n${JSON.stringify(RecordSchema.parse(record))}\n`);
     mkdirSync(dirname(path), { recursive: true });
-    const flags = constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY;
-    const file = openSync(path, flags, 0o600);
+    const made = 'hold' in record ? constants.O_CREAT : 0;
+    const file = openSync(path, constants.O_APPEND | constants.O_WRONLY | made, 0o600);
     try {
       // The mode given to openSync applies only when the file is created, so tighten an existing one too.
       fchmodSync(file, 0o600);

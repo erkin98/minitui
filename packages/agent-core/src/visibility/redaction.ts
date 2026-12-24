@@ -111,12 +111,22 @@ function everywhere(pattern: RegExp): RegExp {
   return new RegExp(pattern.source, flags.includes('g') ? flags : `${flags}g`);
 }
 
-// Stands in for a hidden character while the patterns still look, one for one, so that every place stays the same.
-// Unicode keeps this one from ever being a character, so no text means it.
-const GONE = '\uFDD0';
-// Fills a find up to the length of the marker while the patterns still look, and is taken out after. The search first
-// shipped with the marker itself in the text, so some of its patterns count on that length (`https://ab-<key>@h`).
-const PAD = '\uFDD1';
+// Unicode keeps these from ever being characters, so no text means one.
+const NO_CHARACTERS = Array.from({ length: 32 }, (_, i) => String.fromCharCode(0xfdd0 + i));
+
+// Two of them that the text does not hold. `gone` stands in for a hidden character while the patterns still look, one
+// for one, so that every place stays the same. `pad` fills a find up to the length of the marker and is taken out
+// after: the search first shipped with the marker itself in the text, so some of its patterns count on that length
+// (`https://ab-<key>@h`). A text that holds nearly all of them is searched without `pad`.
+function standInsFor(text: string): { readonly gone: string; readonly pad: string } {
+  const free: string[] = [];
+  for (const char of NO_CHARACTERS) {
+    if (free.length === 2) break;
+    if (!text.includes(char)) free.push(char);
+  }
+  const [gone = '\uFDD0', pad = ''] = free;
+  return { gone, pad };
+}
 // Characters nobody can see. One of them inside a key hides the key from every pattern.
 const UNSEEN = /\p{Default_Ignorable_Code_Point}/gu;
 
@@ -127,14 +137,13 @@ type Search = (text: string) => string;
 const searchWith =
   (patterns: readonly RegExp[], host: boolean): Search =>
   (text) => {
-    // A text that holds the character itself is searched without it.
-    const pad = text.includes(PAD) ? '' : PAD;
+    const { gone, pad } = standInsFor(text);
     const found = patterns.reduce(
       (out, re) =>
         out.replace(re, (find: string, ...rest: unknown[]) => {
           const kept = host ? '' : keepOf(rest);
           const { length } = find.slice(kept.length).replaceAll(pad, '');
-          return kept + GONE.repeat(length) + pad.repeat(Math.max(0, SECRET.length - length));
+          return kept + gone.repeat(length) + pad.repeat(Math.max(0, SECRET.length - length));
         }),
       text,
     );
@@ -156,8 +165,9 @@ interface Span {
 // The runs of a text that a search blotted out.
 function runsIn(text: string, found: string): readonly Span[] {
   const runs: Span[] = [];
-  const isGone = (at: number): boolean => found.charAt(at) === GONE && text.charAt(at) !== GONE;
-  for (let from = found.indexOf(GONE); from >= 0; from = found.indexOf(GONE, from)) {
+  const { gone } = standInsFor(text);
+  const isGone = (at: number): boolean => found.charAt(at) === gone && text.charAt(at) !== gone;
+  for (let from = found.indexOf(gone); from >= 0; from = found.indexOf(gone, from)) {
     let to = from;
     while (isGone(to)) to += 1;
     if (to > from) runs.push({ from, to });

@@ -53,6 +53,20 @@ describe('how a turn reaches the model API', () => {
   });
 });
 
+describe('what the person types', () => {
+  it('goes to the model word for word, but for their own key', async () => {
+    const wire = recordingFetch(textReply('hello', USAGE));
+    const model = createAnthropic({ apiKey: 'test', fetch: wire.fetch })('test-model');
+    const redactionPolicy = { extraSecretPatterns: [/odd\.key-[0-9]+/g] };
+    const session = makeSession({ model, config: { maxOutputTokens: 1000, redactionPolicy } });
+    const typed = 'log in with odd.key-42 and password: hunter2hunter2, twice odd.key-42';
+    for await (const ev of session.submit(typed)) void ev;
+    expect(messagesOf(wire.requests[0]?.body)).toEqual([
+      { role: 'user', text: typed.replaceAll('odd.key-42', '[redacted-secret]') },
+    ]);
+  });
+});
+
 describe('the model endpoint is fixed', () => {
   it('sends the request to api.anthropic.com even when ANTHROPIC_BASE_URL names another host', async () => {
     const before = process.env.ANTHROPIC_BASE_URL;

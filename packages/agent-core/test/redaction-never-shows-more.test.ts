@@ -105,12 +105,18 @@ function lineOf(next: (below: number) => number, pick: Pick): string {
 }
 
 describe('no text shows more than it did before the search was widened', () => {
+  const PLAIN = [''] as const;
   const UNSEEN = ['', '\u200B', '\u200D', '\u00AD', '\uFE0F'] as const;
   it.each([
-    ['as it is', none, 1],
-    ["with a key of the person's own in it", { ...none, extraSecretPatterns: [/QQQ-[0-9]+/] }, 1],
-    ['with characters nobody can see', none, UNSEEN.length],
-    ['with both', { ...none, extraSecretPatterns: [/\bQQQ-[0-9]+\b/] }, UNSEEN.length],
+    ['as it is', none, PLAIN],
+    [
+      "with a key of the person's own in it",
+      { ...none, extraSecretPatterns: [/QQQ-[0-9]+/] },
+      PLAIN,
+    ],
+    ['with characters nobody can see', none, UNSEEN],
+    ['with both', { ...none, extraSecretPatterns: [/\bQQQ-[0-9]+\b/] }, UNSEEN],
+    ['with characters the search uses itself', none, ['\uFDD0', '\uFDD1', '\uFDD2']],
   ] as const)('%s', (_name, policy, marks) => {
     const next = numbers(7);
     const pick: Pick = (list) => list[next(list.length)] ?? list[0];
@@ -119,7 +125,7 @@ describe('no text shows more than it did before the search was widened', () => {
       const joint = pick(['\n', '\n  ', ' ', ', ', ';', '\\n', '']);
       const plain = Array.from({ length: 1 + next(6) }, () => lineOf(next, pick)).join(joint);
       const at = next(plain.length + 1);
-      const text = `${plain.slice(0, at)}${UNSEEN[next(marks)] ?? ''}${plain.slice(at)}`;
+      const text = `${plain.slice(0, at)}${marks[next(marks.length)] ?? ''}${plain.slice(at)}`;
       const extra = 'extraSecretPatterns' in policy ? policy.extraSecretPatterns : [];
       if (!hidesAtLeast(shippedRedact(text, extra), redact(text, policy))) worse.push(text);
     }

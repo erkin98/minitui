@@ -715,6 +715,12 @@ describe('a key with characters inside that nobody can see', () => {
     const text = (key: string): string => `\uFDD1a\uFDD0b\uFDD1 ${key} c\uFDD1`;
     expect(redact(text(own), dirs)).toBe(text(SECRET));
     expect(redact(text('password=ab'), policy)).toBe(text(`password=${SECRET}`));
+    // What stands before a key in an address is hidden with it, as the first search did.
+    const address = 'https://abc-xoxb-0123456789@h';
+    expect(redact(text(address), policy)).toBe(text(`https://${SECRET}@h`));
+    // Also when the text holds all of them, so that none is left to search with.
+    const all = Array.from({ length: 32 }, (_, i) => String.fromCharCode(0xfdd0 + i)).join('');
+    expect(redact(`${all} password=ab ${all}`, policy)).toBe(`${all} password=${SECRET} ${all}`);
   });
 
   it('is no reason to touch a text without a key', () => {
