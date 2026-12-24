@@ -20,3 +20,4 @@ export * from './permission.js';
 export * from './library.js';
 export * from './ports.js';
 export * from './diagnostics.js';
+export * from './app.js';
