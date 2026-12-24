@@ -4,7 +4,7 @@ import type { Effort, SdkLoopProvider, SdkModelV4, SdkProviderOptions } from './
 import type { ProviderChunk, ProviderRequest } from './provider-types.js';
 import type { FinishReason } from '../session/finish-reason.js';
 import { assertNever, noopDiagnostics, type DiagnosticsPort } from '@minitui/types';
-import { toRunError } from '../errors.js';
+import { isRefusedRequest, toRunError } from '../errors.js';
 import { routeProviderWarnings, streamErrorHandler } from '../session/model-diagnostics.js';
 import { readStreamPart, type StreamTextFn } from './stream-part.js';
 import type { RedactionPolicy } from '../visibility/index.js';
@@ -45,7 +45,11 @@ function parseRetryAfterMs(message: string): number | undefined {
  */
 function classifyStreamError(err: unknown): Extract<ProviderChunk, { type: 'error' }> {
   const { message, retriable } = toRunError(err);
-  if (!retriable) return { type: 'error', message, retriable: false };
+  if (!retriable) {
+    return isRefusedRequest(err)
+      ? { type: 'error', message, retriable: false, refused: true }
+      : { type: 'error', message, retriable: false };
+  }
   const retryAfterMs = parseRetryAfterMs(message);
   return retryAfterMs === undefined
     ? { type: 'error', message, retriable: true }
@@ -88,11 +92,13 @@ export function createAiSdkProvider(
     streamTextImpl?: StreamTextFn;
     diagnostics?: DiagnosticsPort;
     redactionPolicy?: RedactionPolicy | undefined;
+    /** For tests and for a meter; left unset, the requests go out through the platform's own. */
+    fetch?: FetchFunction | undefined;
   } = {},
 ): SdkLoopProvider {
   const streamText = opts.streamTextImpl ?? realStreamText;
   const diagnostics = opts.diagnostics ?? noopDiagnostics;
-  const anthropic = anthropicProvider({ apiKey: opts.apiKey });
+  const anthropic = anthropicProvider({ apiKey: opts.apiKey, fetch: opts.fetch });
 
   return {
     id: 'anthropic',

@@ -68,6 +68,29 @@ function errorMessage(err: unknown): string {
 // How many RetryError wrappers are looked through; a cycle of them ends at this bound.
 const MAX_UNWRAP = 8;
 
+// The error under the SDK's retry wrappers.
+function innermost(err: unknown): unknown {
+  let current = err;
+  for (let i = 0; i < MAX_UNWRAP && RetryError.isInstance(current); i += 1) {
+    current = current.lastError;
+  }
+  return current;
+}
+
+/**
+ * Whether the server turned the request itself away, for good: a 4xx that asking again does not change. The SDK also
+ * gives a 4xx to an error that comes first in a stream, when the request had been taken; only an answer that was an
+ * error itself has its body read, in `data`. One whose body cannot be read is not counted as turned away.
+ */
+export function isRefusedRequest(err: unknown): boolean {
+  const inner = innermost(err);
+  if (!APICallError.isInstance(inner) || inner.isRetryable || inner.data === undefined) {
+    return false;
+  }
+  const status = inner.statusCode ?? 0;
+  return status >= 400 && status < 500;
+}
+
 /**
  * Classify any thrown value for the RUN_ERROR mapping; overflow + route stay non-retriable.
  * The session maps retriable:false to a non-retriable error code at the runError call sites;
@@ -77,10 +100,7 @@ const MAX_UNWRAP = 8;
 export function toRunError(err: unknown): { message: string; retriable: boolean } {
   if (err instanceof ProviderError) return { message: err.message, retriable: err.retriable };
   if (err instanceof RouteError) return { message: err.message, retriable: false };
-  let current = err;
-  for (let i = 0; i < MAX_UNWRAP && RetryError.isInstance(current); i += 1) {
-    current = current.lastError;
-  }
+  const current = innermost(err);
   const message = errorMessage(current);
   // A string-message context overflow (the SDK's live shape) is non-retriable, matching ContextOverflowError.
   const overflow = CONTEXT_OVERFLOW_RE.test(message);

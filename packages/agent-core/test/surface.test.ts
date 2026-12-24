@@ -36,12 +36,17 @@ const PUBLIC_SURFACE = [
   'DirectRoute',
   'EFFORTS',
   'Effort',
+  'FailedReply',
+  'FileLines',
   'FinishReason',
+  'Held',
   'MinituiEvent',
   'ModelConfig',
+  'ModelPrice',
   'ModelProvider',
   'ModelRoute',
   'ObservationInput',
+  'PickedFolder',
   'ProviderChunk',
   'ProviderError',
   'ProviderMessage',
@@ -56,6 +61,7 @@ const PUBLIC_SURFACE = [
   'SdkModelV4',
   'SdkProviderOptions',
   'SpecSinkPort',
+  'SpendStore',
   'ToolCallRequest',
   'ToolCallResult',
   'ToolDispatchPort',
@@ -63,6 +69,10 @@ const PUBLIC_SURFACE = [
   'VisibilityChannel',
   'VisibilityClass',
   'VisibilityMap',
+  'WriteApp',
+  'WriteFacts',
+  'WriteRequest',
+  'WriteResult',
   'catalogVisibilityToChannel',
   'createAiSdkProvider',
   'createAnthropicModel',
@@ -70,7 +80,10 @@ const PUBLIC_SURFACE = [
   'createProviderRegistry',
   'createSpecSink',
   'createVisibilityChannel',
+  'createWriter',
+  'filesIn',
   'fixedClock',
+  'folderWords',
   'isSdkLoopRoute',
   'isTerminal',
   'redact',
@@ -90,8 +103,8 @@ describe('agent-core public surface', () => {
     expect(barrelExports()).toEqual(PUBLIC_SURFACE);
   });
 
-  it('lists 58 names', () => {
-    expect(PUBLIC_SURFACE).toHaveLength(58);
+  it('lists 71 names', () => {
+    expect(PUBLIC_SURFACE).toHaveLength(71);
   });
 });
 

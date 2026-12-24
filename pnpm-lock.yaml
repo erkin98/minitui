@@ -215,6 +215,9 @@ importers:
       '@ai-sdk/anthropic':
         specifier: 'catalog:'
         version: 4.0.96(zod@4.6.7)
+      '@minitui/sanitizer':
+        specifier: workspace:*
+        version: link:../sanitizer
       '@minitui/types':
         specifier: workspace:*
         version: link:../types

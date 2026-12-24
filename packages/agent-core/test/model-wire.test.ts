@@ -72,6 +72,23 @@ describe('the model endpoint is fixed', () => {
   });
 });
 
+describe('the provider called without a session', () => {
+  it('sends its one request through the fetch it was given, to the fixed address', async () => {
+    const wire = recordingFetch(textReply('hello', USAGE));
+    const provider = createAiSdkProvider({ apiKey: 'test', fetch: wire.fetch });
+    const request = {
+      messages: [{ role: 'user', content: 'hi' }],
+      config: { model: 'm' },
+    } as const;
+    const chunks = [];
+    for await (const chunk of provider.streamChat(request, new AbortController().signal)) {
+      chunks.push(chunk);
+    }
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: 'stop' });
+    expect(wire.requests.map((r) => r.url)).toEqual(['https://api.anthropic.com/v1/messages']);
+  });
+});
+
 describe('effort on the wire', () => {
   // One turn through the real provider package and its effort mapping, over a recording fetch.
   async function bodyWith(config: AgentConfig): Promise<unknown> {

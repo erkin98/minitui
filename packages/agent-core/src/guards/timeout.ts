@@ -1,6 +1,9 @@
 /** Compose the user abort with a deadline: Esc OR timeout aborts the returned signal. */
 export function withTimeout(userSignal: AbortSignal | undefined, ms: number): AbortSignal {
   const deadline = AbortSignal.timeout(ms);
+  // Without a listener the oldest supported Node can collect the deadline before it comes: AbortSignal.any holds
+  // its sources only weakly there.
+  deadline.addEventListener('abort', () => {}, { once: true });
   return userSignal ? AbortSignal.any([userSignal, deadline]) : deadline;
 }
 

@@ -1,0 +1,354 @@
+[
+  {
+    "name": "a build without a folder",
+    "request": {
+      "kind": "build",
+      "problem": "Ana's books, by title",
+      "folder": null,
+      "size": {
+        "cols": 100,
+        "rows": 24
+      }
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nNo folder has been picked.\n"
+      }
+    ]
+  },
+  {
+    "name": "a build with an empty folder",
+    "request": {
+      "kind": "build",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {},
+          "oldest": null,
+          "newest": null,
+          "bytes": 0
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      }
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 0 files (an empty folder). No names.\nYou have not been shown any lines of a file.\n"
+      }
+    ]
+  },
+  {
+    "name": "a build with mixed files",
+    "request": {
+      "kind": "build",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {
+            "txt": 1,
+            "csv": 1,
+            "jpg": 3
+          },
+          "oldest": "2025-01",
+          "newest": "2025-01",
+          "bytes": 999
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      }
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 5 files (3 jpg, 1 csv, 1 txt), Jan 2025, 999 B. No names.\nYou have not been shown any lines of a file.\n"
+      }
+    ]
+  },
+  {
+    "name": "a build with gigabytes",
+    "request": {
+      "kind": "build",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {
+            "png": 3
+          },
+          "oldest": "2024-11",
+          "newest": "2025-02",
+          "bytes": 4200000000
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      }
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 3 files (3 png), Nov 2024 to Feb 2025, 4.2 GB. No names.\nYou have not been shown any lines of a file.\n"
+      }
+    ]
+  },
+  {
+    "name": "a build with megabytes",
+    "request": {
+      "kind": "build",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {
+            "other": 2
+          },
+          "oldest": "2024-11",
+          "newest": "2025-02",
+          "bytes": 1500000
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      }
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 2 files (2 other), Nov 2024 to Feb 2025, 1.5 MB. No names.\nYou have not been shown any lines of a file.\n"
+      }
+    ]
+  },
+  {
+    "name": "a build with kilobytes",
+    "request": {
+      "kind": "build",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {
+            "md": 1
+          },
+          "oldest": "2025-03",
+          "newest": "2025-04",
+          "bytes": 1499
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      }
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 1 files (1 md), Mar 2025 to Apr 2025, 1 KB. No names.\nYou have not been shown any lines of a file.\n"
+      }
+    ]
+  },
+  {
+    "name": "the first change",
+    "request": {
+      "kind": "change",
+      "problem": "Ana's books, by title",
+      "folder": null,
+      "size": {
+        "cols": 100,
+        "rows": 24
+      },
+      "code": "draw(\"hi\")",
+      "done": [],
+      "want": ["make it red"],
+      "realError": null
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nNo folder has been picked.\n\nThe program as it is now:\n```js\ndraw(\"hi\")\n```\n\nWhat the person wants now:\n1. make it red\n\nReply with the whole corrected program.\n"
+      }
+    ]
+  },
+  {
+    "name": "a second change",
+    "request": {
+      "kind": "change",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {
+            "txt": 1,
+            "csv": 1,
+            "jpg": 3
+          },
+          "oldest": "2025-01",
+          "newest": "2025-01",
+          "bytes": 999
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      },
+      "code": "draw(\"hi\")",
+      "done": ["make it red"],
+      "want": ["sort by name"],
+      "realError": null
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 5 files (3 jpg, 1 csv, 1 txt), Jan 2025, 999 B. No names.\nYou have not been shown any lines of a file.\n\nThe program as it is now:\n```js\ndraw(\"hi\")\n```\n\nAlready in the program above, asked for earlier and done: keep them and do not apply them again. Where the program differs from the problem's first words, it is because of these:\n1. make it red\n\nWhat the person wants now:\n2. sort by name\n\nReply with the whole corrected program.\n"
+      }
+    ]
+  },
+  {
+    "name": "a change after one that could not be built",
+    "request": {
+      "kind": "change",
+      "problem": "Ana's books, by title",
+      "folder": null,
+      "size": {
+        "cols": 100,
+        "rows": 24
+      },
+      "code": "draw(\"hi\")",
+      "done": ["make it red"],
+      "want": ["sort by name", "show the sum"],
+      "realError": null
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nNo folder has been picked.\n\nThe program as it is now:\n```js\ndraw(\"hi\")\n```\n\nAlready in the program above, asked for earlier and done: keep them and do not apply them again. Where the program differs from the problem's first words, it is because of these:\n1. make it red\n\nWhat the person wants now, oldest first (the earlier of these could not be built before, so they are not in the program yet):\n2. sort by name\n3. show the sum\n\nReply with the whole corrected program.\n"
+      }
+    ]
+  },
+  {
+    "name": "a change after an error on the person's folder",
+    "request": {
+      "kind": "change",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {
+            "png": 3
+          },
+          "oldest": "2024-11",
+          "newest": "2025-02",
+          "bytes": 4200000000
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      },
+      "code": "draw(\"hi\")",
+      "done": [],
+      "want": ["show the sum"],
+      "realError": "TypeError"
+    },
+    "repair": null,
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 3 files (3 png), Nov 2024 to Feb 2025, 4.2 GB. No names.\nYou have not been shown any lines of a file.\n\nThe program as it is now:\n```js\ndraw(\"hi\")\n```\n\nWhat the person wants now:\n1. show the sum\n\nWhen the program ran on the person's own folder it stopped with an error of the class TypeError. The message is withheld, because it can hold a file name.\n\nReply with the whole corrected program.\n"
+      }
+    ]
+  },
+  {
+    "name": "a repair of a build",
+    "request": {
+      "kind": "build",
+      "problem": "Ana's books, by title",
+      "folder": null,
+      "size": {
+        "cols": 100,
+        "rows": 24
+      }
+    },
+    "repair": {
+      "reply": "BAD",
+      "failure": "app error: X"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nNo folder has been picked.\n"
+      },
+      {
+        "role": "assistant",
+        "content": "BAD"
+      },
+      {
+        "role": "user",
+        "content": "That reply failed: app error: X\n\nReply with the whole corrected program."
+      }
+    ]
+  },
+  {
+    "name": "a repair of a change",
+    "request": {
+      "kind": "change",
+      "problem": "Ana's books, by title",
+      "folder": {
+        "shape": {
+          "types": {
+            "md": 1
+          },
+          "oldest": "2025-03",
+          "newest": "2025-04",
+          "bytes": 1499
+        },
+        "lines": "not asked"
+      },
+      "size": {
+        "cols": 100,
+        "rows": 24
+      },
+      "code": "draw(\"hi\")",
+      "done": ["make it red"],
+      "want": ["sort by name"],
+      "realError": null
+    },
+    "repair": {
+      "reply": "BAD",
+      "failure": "the reply had no fenced js code block"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "content": "The problem, in the person's words:\nAna's books, by title\n\nThe person picked a folder. What it holds: 1 files (1 md), Mar 2025 to Apr 2025, 1 KB. No names.\nYou have not been shown any lines of a file.\n\nThe program as it is now:\n```js\ndraw(\"hi\")\n```\n\nAlready in the program above, asked for earlier and done: keep them and do not apply them again. Where the program differs from the problem's first words, it is because of these:\n1. make it red\n\nWhat the person wants now:\n2. sort by name\n\nReply with the whole corrected program.\n"
+      },
+      {
+        "role": "assistant",
+        "content": "BAD"
+      },
+      {
+        "role": "user",
+        "content": "That reply failed: the reply had no fenced js code block\n\nReply with the whole corrected program."
+      }
+    ]
+  }
+]

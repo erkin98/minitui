@@ -6,12 +6,12 @@
 // `metadata/@ai-sdk`? if not, pin the SDK deps to packed tarballs like the workspace deps) before adding
 // this to `pack:check`. Structure below mirrors the spec pack-consumer.
 //
-// Published-artifact gate: pack agent-core (+ its one internal workspace dep @minitui/types) → assert
+// Published-artifact gate: pack agent-core (+ its internal workspace deps @minitui/types and @minitui/sanitizer) → assert
 // tar (4 files) + manifest → install into a throwaway strict consumer with --offline → tsc (types:[],
 // lib ES2023, skipLibCheck:true) forces the WHOLE dist/index.d.ts and its external re-exports to resolve
 // → one ESM import that exercises the shipped runtime surface. Proves the tarball, not just source.
-// External deps (ai, @ai-sdk/anthropic, zod) resolve from the offline store; @minitui/types (0.0.0, on no
-// registry) is packed alongside and pinned via a pnpm override. Permanent (root pack:check + pre-push).
+// External deps (ai, @ai-sdk/anthropic, zod) resolve from the offline store; the two internal packages (0.0.0, on no
+// registry) are packed alongside and pinned via pnpm overrides. Permanent (root pack:check + pre-push).
 /* global console, process, URL */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -53,9 +53,10 @@ const pack = (dir) => {
 try {
   assertConcreteSemverControl(die);
 
-  // 1. Pack agent-core + its one internal workspace dep (workspace:* rewritten concrete on pack).
+  // 1. Pack agent-core + its internal workspace deps (workspace:* rewritten concrete on pack).
   const tgz = pack(pkgDir);
   const typesTgz = pack(join(packagesDir, 'types'));
+  const sanitizerTgz = pack(join(packagesDir, 'sanitizer'));
   // 2. Assert EXACTLY the five intended files; pnpm pack adds the root LICENSE.
   const files = execFileSync('tar', ['-tzf', tgz], { encoding: 'utf8' })
     .split('\n')
@@ -69,14 +70,17 @@ try {
     execFileSync('tar', ['-xzOf', tgz, 'package/package.json'], { encoding: 'utf8' }),
   );
   assertConcreteDependencies(m.dependencies, 'packed manifest', die);
+  // Moved to devDependencies, the sanitizer would be copied into the bundle: a second strip path nobody updates.
+  if (m.dependencies?.['@minitui/sanitizer'] === undefined)
+    die('packed manifest does not depend on @minitui/sanitizer');
   if (m.engines?.node !== EXPECTED_NODE_FLOOR)
     die('packed engines.node ' + JSON.stringify(m.engines?.node) + ' != ' + EXPECTED_NODE_FLOOR);
   if (!m.exports?.['.']?.types || !m.exports?.['.']?.import)
     die('packed manifest missing exports map: ' + JSON.stringify(m.exports));
   if (!eq(Object.keys(m.exports ?? {}), ['.']))
     die('packed exports subpaths ' + JSON.stringify(Object.keys(m.exports ?? {})) + " ≠ ['.']");
-  // 4. Install the tarballs into a fresh strict consumer. The override pins @minitui/types to its local
-  // tarball (0.0.0 resolves nowhere else). ai / @ai-sdk/anthropic / zod resolve from the offline store.
+  // 4. Install the tarballs into a fresh strict consumer. The overrides pin the internal packages to their
+  // local tarballs (0.0.0 resolves nowhere else). ai / @ai-sdk/anthropic / zod resolve from the offline store.
   writeFileSync(
     join(tmp, 'package.json'),
     JSON.stringify({
@@ -89,7 +93,7 @@ try {
   );
   writeFileSync(
     join(tmp, 'pnpm-workspace.yaml'),
-    'packages: []\noverrides:\n  ' + "'@minitui/types': file:" + typesTgz + '\n',
+    `packages: []\noverrides:\n  '@minitui/types': file:${typesTgz}\n  '@minitui/sanitizer': file:${sanitizerTgz}\n`,
   );
   writeFileSync(
     join(tmp, 'tsconfig.json'),
@@ -123,6 +127,8 @@ try {
       '  ContextOverflowError,\n' +
       '  RouteError,\n' +
       '  toRunError,\n' +
+      '  createWriter,\n' +
+      '  FileLines,\n' +
       '  redact,\n' +
       '  redactDeep,\n' +
       '  routeToolCallResult,\n' +
@@ -143,13 +149,16 @@ try {
       '  ProviderRegistry,\n' +
       '  ToolSchema,\n' +
       '  FinishReason,\n' +
+      '  WriteRequest,\n' +
+      '  WriteResult,\n' +
+      '  SpendStore,\n' +
       "} from '@minitui/agent-core';\n" +
       'export const _values = [\n' +
       '  AgentSession, createAiSdkProvider, createAnthropicModel, createMockProvider,\n' +
       '  createProviderRegistry, repeatedToolCallDetector, DEFAULT_STEP_CEILING, isTerminal,\n' +
       '  ProviderError, ContextOverflowError, RouteError, toRunError, redact, redactDeep,\n' +
       '  routeToolCallResult, routeObservation, summarizeExecEvents, createVisibilityChannel,\n' +
-      '  createSpecSink, systemClock,\n' +
+      '  createSpecSink, systemClock, createWriter, FileLines,\n' +
       '] as const;\n' +
       'export type _T = [\n' +
       '  AgentConfig, MinituiEvent, ModelProvider, ProviderChunk, ProviderRequest,\n' +

@@ -46,6 +46,8 @@ export type ProviderChunk =
       readonly message: string;
       readonly retriable: boolean;
       readonly retryAfterMs?: number;
+      /** The server turned the request itself away, with a 4xx whose reason was read: no reply was made or paid for. */
+      readonly refused?: boolean;
     };
 
 export interface ModelConfig {

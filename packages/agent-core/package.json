@@ -4,6 +4,7 @@
   "private": false,
   "dependencies": {
     "@ai-sdk/anthropic": "catalog:",
+    "@minitui/sanitizer": "workspace:*",
     "@minitui/types": "workspace:*",
     "@types/node": "catalog:",
     "ai": "catalog:",

@@ -281,13 +281,20 @@ describe('ai-sdk-provider', () => {
       url: 'https://example.invalid/v1/messages',
       requestBodyValues: {},
       statusCode: 401,
+      // The SDK puts the error it read from the answer here.
+      data: {
+        type: 'error',
+        error: { type: 'authentication_error', message: 'invalid x-api-key' },
+      },
     });
     const p = createAiSdkProvider({
       streamTextImpl: fakeStreamText([{ type: 'error', error: unauthorized }]),
     });
     const out: ProviderChunk[] = [];
     for await (const c of p.streamChat(req, new AbortController().signal)) out.push(c);
-    expect(out).toEqual([{ type: 'error', message: 'invalid x-api-key', retriable: false }]);
+    expect(out).toEqual([
+      { type: 'error', message: 'invalid x-api-key', retriable: false, refused: true },
+    ]);
   });
 
   it('stops emitting once the signal aborts', async () => {
