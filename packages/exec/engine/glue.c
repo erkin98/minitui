@@ -128,15 +128,13 @@ static JSValue j_on(JSContext *c, JSValueConst t, int n, JSValueConst *a) {
 }
 
 // An error thrown by the app's own code becomes a frame, so the person sees why the screen stopped. Three
-// kinds show nothing: a rejected promise that nobody handles, an error thrown in a queued microtask, and
-// a thrown value that cannot be turned into text.
-static void problem(void) {
-  JSValue e = JS_GetException(cx);
+// kinds show nothing: a rejected promise that nobody handles, an error thrown in a queued job, and a thrown
+// value that cannot be turned into text.
+static void problem(JSValue e, char to[300]) {
   const char *s = JS_ToCString(cx, e);
   if (s) {
-    char b[300] = "app error: ";
-    strncat(b, s, 280);
-    d_draw(P(b), (unsigned)strlen(b));
+    strcpy(to, "app error: ");
+    strncat(to, s, 280);
     JS_FreeCString(cx, s);
   } else {
     JS_FreeValue(cx, JS_GetException(cx));
@@ -147,6 +145,16 @@ static void jobs(void) {
   JSContext *c;
   while (JS_ExecutePendingJob(rt, &c) != 0) {
   }
+}
+
+// The end of a turn. The error of the turn becomes text at once, what waits runs, and then the error is
+// drawn, because the last frame is the one minitui gets.
+static void finish(JSValue v) {
+  char error[300] = "";
+  if (JS_IsException(v)) problem(JS_GetException(cx), error);
+  JS_FreeValue(cx, v);
+  jobs();
+  if (error[0]) d_draw(P(error), (unsigned)strlen(error));
 }
 
 EXP(buf) unsigned buf(unsigned n) {
@@ -174,11 +182,7 @@ EXP(load) void load(unsigned n) {
   JS_SetPropertyStr(cx, g, "on", JS_NewCFunction(cx, j_on, "on", 1));
   JS_FreeValue(cx, g);
   JSValue v = JS_Eval(cx, in, n, "app.js", JS_EVAL_TYPE_GLOBAL);
-  if (JS_IsException(v))
-    problem();
-  else
-    JS_FreeValue(cx, v);
-  jobs();
+  finish(v);
 }
 
 EXP(event) void event(unsigned n) {
@@ -186,19 +190,16 @@ EXP(event) void event(unsigned n) {
   in[n] = 0;
   JSValue e = JS_ParseJSON(cx, in, n, "event");
   if (JS_IsException(e)) {
-    problem();
+    finish(e);
     return;
   }
+  JSValue v = JS_UNDEFINED;
   if (JS_IsFunction(cx, handler)) {
     JSValue a[1] = {e};
     JSValue f = JS_DupValue(cx, handler);
-    JSValue v = JS_Call(cx, f, JS_UNDEFINED, 1, (JSValueConst *)a);
+    v = JS_Call(cx, f, JS_UNDEFINED, 1, (JSValueConst *)a);
     JS_FreeValue(cx, f);
-    if (JS_IsException(v))
-      problem();
-    else
-      JS_FreeValue(cx, v);
   }
   JS_FreeValue(cx, e);
-  jobs();
+  finish(v);
 }

@@ -25,7 +25,7 @@ export class FfmpegSpecError extends MinituiError {
 }
 
 // Closed engine error types.
-/** The picked folder could not be listed; thrown before any process starts. */
+/** The picked folder could not be listed, or holds more than an app can take; thrown before any process starts. */
 export class EngineFolderError extends MinituiError {
   override readonly name = 'EngineFolderError';
 }

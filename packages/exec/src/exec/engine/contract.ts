@@ -35,9 +35,11 @@ export interface EngineCallbacks {
    * Text, line breaks and `ESC[…m` styles. A frame may end with a style still on, hidden text included:
    * reset the style after each row, before anything of your own.
    *
-   * An app that stops with an error of its own is told by a frame that begins with `app error: `, followed by
-   * the error's text, and by nothing else: `onDone` comes as after any other turn. The app chose the words
-   * after the prefix, and it can draw such a frame itself.
+   * An app that throws while it loads or in its handler is told by a frame that begins with `app error: `,
+   * followed by the error's text, and by nothing else: `onDone` comes as after any other turn. The app chose the
+   * words after the prefix, and it can draw such a frame itself. Nothing tells of a rejected promise that nobody
+   * handles (an async handler that throws), of an error in a queued job, or of a thrown value that cannot be
+   * turned into text.
    */
   onFrame(text: string, tag: EngineTag): void;
   onDone(hadFrame: boolean, tag: EngineTag): void;

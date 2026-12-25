@@ -1,5 +1,13 @@
 import { spawn as nodeSpawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it as base } from 'vitest';
 import type { EngineEnd, EngineEvent, EngineSession } from '../../../src/exec/engine/contract.js';
@@ -102,6 +110,29 @@ describe('a good app', () => {
     ]);
   });
 
+  it('takes the largest list there can be, copies it and sorts it on a key', async ({ bench }) => {
+    const folder = picked(bench, { first: '' });
+    for (let i = 1; i < 50_000; i++) {
+      linkSync(
+        join(folder, 'first'),
+        join(folder, `IMG_20240101_${String(i).padStart(6, '0')}.jpg`),
+      );
+    }
+    const run = bench.open({
+      folder,
+      code: `let all = [];
+        on(e => {
+          if (e.type === 'folder') { all = e.files.map((f, i) => ({ ...f, i })); draw('listed ' + all.length); }
+          if (e.type === 'key') { all = [...all].sort((a, b) => a.name < b.name ? 1 : -1); draw('sorted ' + all.length); }
+        });`,
+    });
+    run.session.list();
+    run.session.send(key(1));
+    await until('the sorted list', () => run.frames.length === 2 || run.ends.length > 0);
+    expect(run.ends).toEqual([]);
+    expect(run.frames.map((frame) => frame.text)).toEqual(['listed 50000', 'sorted 50000']);
+  });
+
   it('gets an empty list when no folder was picked', async ({ bench }) => {
     const run = bench.open({ code: `on(e => draw(JSON.stringify(e)));` });
     run.session.list();
@@ -141,6 +172,63 @@ describe('a good app', () => {
     await until('the end', () => ends.length === 1);
     expect(ends).toEqual(['stopped']);
     expect(bench.folders()).toEqual([]);
+  });
+});
+
+// The last frame of a turn is the one minitui gets, so an error has to be drawn after whatever still waits.
+describe('an app that stops with an error', () => {
+  /** The frames of an app that got one tick, or as many as asked for. */
+  const framesOf = async (bench: Bench, code: string, ticks = 1): Promise<string[]> => {
+    const run = bench.open({ code });
+    for (let i = 0; i < ticks; i++) run.session.send(TICK);
+    await until('the last answer', () => run.dones.length === 2 + ticks);
+    return run.frames.map((frame) => frame.text);
+  };
+  const LATER = `async function later() { await 0; draw('good'); }`;
+
+  it('shows it in place of what a promise draws, in a handler', async ({ bench }) => {
+    const boom = `throw new Error('boom');`;
+    for (const before of [
+      '',
+      `draw('good');`,
+      `Promise.resolve().then(() => draw('good'));`,
+      'later();',
+    ]) {
+      const frames = await framesOf(bench, `${LATER} on(() => { ${before} ${boom} });`);
+      expect([before, ...frames]).toEqual([before, 'app error: Error: boom']);
+    }
+  });
+
+  it('shows it while loading', async ({ bench }) => {
+    const code = `${LATER} on(() => {}); later(); throw new Error('boom');`;
+    expect(await framesOf(bench, code)).toEqual(['app error: Error: boom']);
+  });
+
+  it('goes on after it, and draws in a promise as before', async ({ bench }) => {
+    const code = `${LATER} let n = 0; on(() => { later(); if (++n < 3) throw new Error('n' + n); });`;
+    expect(await framesOf(bench, code, 3)).toEqual([
+      'app error: Error: n1',
+      'app error: Error: n2',
+      'good',
+    ]);
+  });
+
+  it('makes the text of the error at once, so what that starts stays in the same turn', async ({
+    bench,
+  }) => {
+    const value = `{ toString() { Promise.resolve().then(() => draw('late')); return 'text'; } }`;
+    const code = `let n = 0; on(() => { if (++n === 1) throw ${value}; draw('tick ' + n); });`;
+    expect(await framesOf(bench, code, 2)).toEqual(['app error: text', 'tick 2']);
+  });
+
+  it('shows nothing for what the contract names', async ({ bench }) => {
+    for (const body of [
+      `throw { toString() { throw 1; } };`,
+      `Promise.reject(new Error('boom'));`,
+      `Promise.resolve().then(() => { throw new Error('boom'); });`,
+    ]) {
+      expect([body, ...(await framesOf(bench, `on(() => { ${body} });`))]).toEqual([body]);
+    }
   });
 });
 
@@ -214,6 +302,13 @@ describe('a start that fails', () => {
     expect(bench.spawned).toEqual([]);
     expect(bench.folders()).toEqual([]);
     expect(process.listenerCount('exit')).toBe(before);
+  });
+
+  it('throws for a folder that holds too much, before anything is started', ({ bench }) => {
+    const folder = picked(bench, { first: '' });
+    for (let i = 0; i < 50_000; i++) linkSync(join(folder, 'first'), join(folder, String(i)));
+    expect(() => bench.open({ folder })).toThrow('the folder holds too much');
+    expect(bench.spawned).toEqual([]);
   });
 
   it('throws for a broken installation, after the folder was checked, and leaves no folder', ({

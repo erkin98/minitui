@@ -40,6 +40,13 @@ interface Bound {
 }
 
 const MAX_BYTES = 4096;
+/**
+ * What one message can carry so that an app still has the room and the time to copy and sort it: with 120,000
+ * photos it runs out of memory. A folder over it is refused and not cut, or its totals would be wrong.
+ */
+const MAX_ENTRIES = 50_000;
+const MAX_LIST_BYTES = 10 * 1024 * 1024;
+const tooMuch = (): EngineFolderError => new EngineFolderError('the folder holds too much');
 
 // Windows has neither flag. Without O_NONBLOCK, opening a named pipe waits until something writes to it.
 const { O_NOFOLLOW, O_NONBLOCK }: Partial<typeof constants> = constants;
@@ -62,11 +69,18 @@ function bind(folder: string, name: string): Bound | null {
 }
 
 function list(folder: string): readonly Bound[] {
-  return readdirSync(folder, { encoding: 'buffer' }).flatMap((raw) => {
+  const entries = readdirSync(folder, { encoding: 'buffer' });
+  if (entries.length > MAX_ENTRIES) throw tooMuch();
+  const files = entries.flatMap((raw) => {
     // Decoding a name that is not UTF-8 gives another name, and that one may exist.
     const bound = isUtf8(raw) ? bind(folder, raw.toString('utf8')) : null;
     return bound === null ? [] : [bound];
   });
+  // Measured as it is sent: a control character in a name takes six bytes there.
+  if (Buffer.byteLength(JSON.stringify(files.map((file) => file.listed))) > MAX_LIST_BYTES) {
+    throw tooMuch();
+  }
+  return files;
 }
 
 /** Null when the path no longer leads to the listed file. Checked on the open file, which cannot be swapped. */
@@ -102,11 +116,12 @@ function bindFolder(path: string): { readonly folder: string; readonly bound: re
     accessSync(folder, constants.X_OK);
     return { folder, bound };
   } catch (cause) {
+    if (cause instanceof EngineFolderError) throw cause;
     throw new EngineFolderError('the folder cannot be listed', { cause });
   }
 }
 
-/** Lists the folder once, following no links in it. Throws `EngineFolderError` when it cannot be listed. */
+/** Lists the folder once, following no links in it. Throws `EngineFolderError` when it cannot be listed or holds too much. */
 export function openFolder(path: string | null): Folder {
   const { folder, bound } = path === null ? { folder: '', bound: [] } : bindFolder(path);
   return {

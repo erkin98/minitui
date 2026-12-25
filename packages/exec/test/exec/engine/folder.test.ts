@@ -216,6 +216,29 @@ describe('openFolder: a folder that cannot be listed', () => {
     expect(err).toMatchObject({ name: 'EngineFolderError', cause: { code } });
   });
 
+  /** Many names for one empty file: a link is made faster than a file. */
+  const links = (count: number, name: (i: number) => string): void => {
+    put('first', '');
+    for (let i = 1; i < count; i++) linkSync(join(dir, 'first'), join(dir, name(i)));
+  };
+  const TOO_MUCH = { name: 'EngineFolderError', message: 'the folder holds too much' };
+
+  it('more than 50,000 entries throw, folders counted, before any of them is looked at', () => {
+    links(50_000, String);
+    expect(refusal(dir)).toBeUndefined();
+    mkdirSync(join(dir, 'one more'));
+    expect(refusal(dir)).toMatchObject(TOO_MUCH);
+  });
+
+  it('a list over 10 MiB throws, measured as it is sent', () => {
+    // a control character is one byte in a name and six in the list
+    const long = (i: number): string => '\u0001'.repeat(240) + String(i).padStart(6, '0');
+    links(6900, long);
+    expect(refusal(dir)).toBeUndefined();
+    for (let i = 6900; i < 7200; i++) linkSync(join(dir, 'first'), join(dir, long(i)));
+    expect(refusal(dir)).toMatchObject(TOO_MUCH);
+  });
+
   it('a file throws', () => {
     put('file');
     expect(refusal(join(dir, 'file'))).toMatchObject({
