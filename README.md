@@ -9,9 +9,9 @@ A terminal agent that builds small apps on demand and runs them behind a permiss
 
 You say what you want: _merge these two videos_, _join the clips in this folder, intro first_. minitui does not paste a wall of shell at you, and today it does not run code a model wrote. It assembles a small interactive form from a fixed, trusted catalog of components, draws it in your terminal, and runs the commands behind it only after the host has parsed them, checked them against a deny-first permission engine, and wrapped them in a sandbox.
 
-Where it is going: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The engine is built and tested, and so is the part that asks the model for the program. The rest is not, and no screen uses either yet. The catalog below is what ships today.
+Where it is going: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The engine is built and tested, and so are the part that asks the model for the program and the one that keeps an app and its versions on your disk. The rest is not, and no screen uses any of them yet. The catalog below is what ships today.
 
-> **Pre-release.** The packages and the `minitui` command are built and tested, and a full session has been run by hand on Linux. Intent routing, the kept-app library and apps beyond the video merge (renaming files by date, for one) are not built. Nothing is published, so the only way to run it is from source. See [Status](#status).
+> **Pre-release.** The packages and the `minitui` command are built and tested, and a full session has been run by hand on Linux. Intent routing, opening a kept app and apps beyond the video merge (renaming files by date, for one) are not built. Nothing is published, so the only way to run it is from source. See [Status](#status).
 
 ## Table of Contents
 
@@ -66,7 +66,7 @@ Two ways of letting a model touch your machine, and both are bad:
 
 minitui takes a third route. In the code that ships today the model never emits code. It emits a _declarative spec_ that can only name components and actions from a frozen catalog. The model proposes, and the host decides: the host parses the real command, shows you the resolved text (never the model's description of it), and enforces the policy.
 
-The route its owner has decided, of which the engine and the part that asks the model for a program are built, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
+The route its owner has decided, of which the engine, the part that asks the model for a program and the one that keeps apps are built, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
 
 ### What a run looks like
 
@@ -190,7 +190,7 @@ A pnpm and Turborepo monorepo. Dependencies point one way, and the build enforce
 | `@minitui/renderer-ink` | The Ink implementation of that port, including the consent overlay. | built |
 | `@minitui/exec` | Shell parsing, permission engine, hard floor, grants store, sandbox handle (probe, wrap, policy checks, disposal), the local runner, the ffmpeg merge planner, the action router and the closed engine for model-written apps. The MCP client is planned. | partly built |
 | `@minitui/runtime-host` | Mounts a validated spec over the shared store, routes the actions a renderer raises (the consent values are read from live state), and owns the session's lifetime. | built; to retire once apps run in the closed engine |
-| `@minitui/library` | Saving and relaunching kept apps. | planned |
+| `@minitui/library` | Saving and relaunching apps of the catalog. | planned |
 | `@minitui/cli` | The `minitui` command. The MCP wiring is planned. | partly built |
 | `@minitui/test-kit` | Shared test harnesses: real port doubles, a headless host, golden helpers and the merge fixtures. Private. | built |
 | `@minitui/integration-tests` | The suites that cross packages: the merge spine end to end, five security files, the render-local parity. Private. | built |
@@ -219,7 +219,7 @@ TypeScript (strict, with `exactOptionalPropertyTypes` and `noUncheckedIndexedAcc
 | Area | State |
 |-|-|
 | Ten core packages | Implemented, with unit and boundary tests. Type checks, lint and tests pass locally. `exec` is partial, as above. |
-| Kept-app library | Not built. |
+| Kept apps | For apps the model writes, the part that saves an app and each change to it on your disk, lists them and reads them again is built and tested on Linux. No screen uses it yet. |
 | CLI | Built, except the MCP wiring. Manual runs of the built `minitui` bin on Linux went end to end against the real model: the prompt, the generated app, the consent box with host values, the merge and a clean exit. Not run on macOS or Windows. |
 | Live model traffic | Exercised by hand on Linux through the built bin. The automated tests use an in-process provider. |
 | Real sandbox session | A merge of two clips ran through the router and the sandbox on Linux, first with a stand-in for the consent prompt, then from the built bin with a real model and the consent box (the router refuses the merge when the sandbox cannot start). Not run on macOS. |

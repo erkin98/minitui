@@ -13,6 +13,7 @@ import { dirname } from 'node:path';
 import type { Held, SpendStore } from '@minitui/agent-core';
 import type { DiagnosticsPort } from '@minitui/types';
 import { z } from 'zod';
+import { syncFolder } from './sync-folder.js';
 
 // What every call to the model cost, over all runs, in one file. Each call writes a line with the most it can cost
 // before it is sent, and a line with what it cost after it. The file is only ever added to, so two windows cannot
@@ -71,22 +72,6 @@ function spentAt(path: string): Spent {
   return spent;
 }
 
-// A new file is on the disk for good only when its folder is too. Done at every writing, because the one that made
-// the file can have failed half way. Not every folder can be opened or put there (on
-// Windows none can), and the line itself is written by now, so one that cannot stops no call.
-function keepName(path: string): void {
-  try {
-    const folder = openSync(dirname(path), constants.O_RDONLY);
-    try {
-      fsyncSync(folder);
-    } finally {
-      closeSync(folder);
-    }
-  } catch {
-    // only a power loss soon after the file was made could still lose it
-  }
-}
-
 // On a line of its own whatever stands before it, and on the disk before this returns: a call may only be sent
 // after its hold would outlive a power loss. Only a hold makes the file: a cost alone in a new one would stop every
 // call from then on.
@@ -105,7 +90,8 @@ function append(path: string, record: SpendRecord): void {
     } finally {
       closeSync(file);
     }
-    keepName(path);
+    // At every writing, because the one that made the file can have failed half way.
+    syncFolder(dirname(path));
   } catch (cause) {
     throw new Error(`the spend file cannot be written: ${path}`, { cause });
   }
