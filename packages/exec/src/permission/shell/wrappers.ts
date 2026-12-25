@@ -272,9 +272,21 @@ const OPTIONS: Readonly<Record<string, OptionTable>> = {
 // host-affecting `docker run -v /:/host …` is a mount escape beyond argv parsing.
 const LEADING_POSITIONALS: Record<string, number> = { timeout: 1, chroot: 1 };
 
-// Runners that skip `NAME=value` words before the inner command, as `env` does.
-const SKIPS_ASSIGNMENTS: ReadonlySet<string> = new Set(['env', 'sudo']);
-const ASSIGNMENT_WORD = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// Whether a runner takes a word before the inner command for an assignment. `env` takes every word that
+// holds a `=`, whatever stands before the `=`, and behind `--` also one that begins with a dash. `sudo` takes
+// them among its options only. What it does with one that begins with `/`, or behind `--`, is not in its
+// manual: unclear, so the word may be the command and every later word is judged as one too.
+function readAssignment(
+  runner: string,
+  word: string,
+  optionsOver: boolean,
+): 'yes' | 'no' | 'unclear' {
+  if (!word.includes('=')) return 'no';
+  if (runner === 'env') return optionsOver || !word.startsWith('-') ? 'yes' : 'no';
+  if (runner !== 'sudo') return 'no';
+  if (optionsOver || word.startsWith('/')) return 'unclear';
+  return word.startsWith('-') ? 'no' : 'yes';
+}
 
 // The options that give the wrapped command another working directory. For `sudo` the letter `-C` is
 // `--close-from`, which changes no directory, so only `env` lists it.
@@ -375,13 +387,19 @@ function innerStart(
   readonly positionals: number;
 } {
   let i = 0;
+  let optionsOver = false;
   let unmodelled = false;
   let skipped = false;
   let directory = false;
   let root = false;
   while (i < rest.length) {
     const tok = rest[i]!;
-    if (SKIPS_ASSIGNMENTS.has(runner) && ASSIGNMENT_WORD.test(tok)) {
+    const assignment = readAssignment(runner, tok, optionsOver);
+    if (assignment === 'unclear') {
+      unmodelled = true;
+      break;
+    }
+    if (assignment === 'yes') {
       i++;
       skipped = true;
       continue;
@@ -390,11 +408,13 @@ function innerStart(
       i++; // a lone dash is a flag of env, not the inner command
       continue;
     }
+    if (optionsOver) break;
     if (!tok.startsWith('-') || tok === '-') break; // first positional (`-` is a stdin sentinel)
     if (tok === '--') {
       i++;
-      break;
-    } // explicit end-of-options
+      optionsOver = true; // an assignment can still follow
+      continue;
+    }
     const option = readOption(runner, tok);
     unmodelled ||= option.unmodelled;
     directory ||= option.directory;

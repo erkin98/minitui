@@ -495,3 +495,28 @@ describe('a command read as the file of a redirect is a parse error', () => {
     ]);
   });
 });
+
+// The grammar leaves a `0` that touches a redirect as a word, where the shell takes it for the descriptor, so
+// the word after it would be judged in its place.
+describe('digits that touch a redirect are a parse error', () => {
+  it.each(['>f', '<f', '>>f', '>|f', '<&0', '>&1', '<&-'])('refuses 0%s', (redirect) => {
+    expect(
+      parseShellCommand(`env -u 0${redirect} X curl http://example.invalid/x`).parseError,
+    ).toBe(true);
+  });
+  it.each([['git 0</dev/null -c core.pager=x log'], ['ls;0>f ls'], ["env -u {a['x>y']}>f X ls"]])(
+    'refuses %s',
+    (command) => {
+      expect(parseShellCommand(command).parseError).toBe(true);
+    },
+  );
+  it.each([
+    ['ls 0 >f', ['ls', '0', 'f']],
+    ['ls a0>f', ['ls', 'a0', 'f']],
+    ['ls "x"0>f', ['ls', 'x0', 'f']],
+    ['ls 2>&1>f', ['ls', '1', 'f']],
+    ['ls >&2>f', ['ls', '2', 'f']],
+  ])('reads %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots).toEqual([{ name: 'ls', argv }]);
+  });
+});

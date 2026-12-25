@@ -176,3 +176,60 @@ describe('the roots a wrapper yields', () => {
     expect(parseShellCommand('env - ls').roots[0]?.name).toBe('ls');
   });
 });
+
+// `env` takes every word that holds a `=` for an assignment, whatever stands before the `=`. Behind `--` that
+// goes for a word with a dash in front too, and a lone `-` is skipped there as well.
+describe('env and sudo: a word with = in it is not the command', () => {
+  it.each([
+    `env V+=1 curl ${URL}`,
+    `env a-b=1 curl ${URL}`,
+    `env 1=1 curl ${URL}`,
+    `env "a b=1" curl ${URL}`,
+    `env V=1 a-b=2 curl ${URL}`,
+    `env -- V+=1 curl ${URL}`,
+    `env -- --unset=X curl ${URL}`,
+    `env -- - curl ${URL}`,
+    `env -i -- - V=1 curl ${URL}`,
+    `nice env a-b=1 curl ${URL}`,
+    'env V+=1 rm -rf ~',
+    'env -- - rm -rf ~',
+    `sudo a-b=1 curl ${URL}`,
+    `sudo -E V+=1 curl ${URL}`,
+    'sudo V+=1 rm -rf ~',
+  ])('%s is refused in both modes', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+    expect(await verdictOf(command, 'default')).toBe('deny');
+  });
+
+  // What sudo does with a path that holds a `=`, and with such a word behind `--`, is not in its manual.
+  it.each([
+    'sudo /tmp/a=b/rm -rf ~',
+    'sudo -- a=b/rm -rf ~',
+    `sudo -- ./a=b/curl ${URL}`,
+    `sudo -- a=b curl ${URL}`,
+    `sudo /x/a=b curl ${URL}`,
+  ])('%s is refused, whichever word sudo runs', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+  });
+
+  it.each([
+    'sudo /opt/k=v/bin/tool',
+    'sudo -- /opt/k=v/bin/tool',
+    'env FOO=bar ls',
+    'env -- A=1 ls',
+  ])('%s asks', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('ask');
+  });
+
+  it.each([
+    ['env -u X ls', 'ls'],
+    ['env --unset=X ls', 'ls'],
+    ['env -- ls a=b', 'ls'],
+    ['env - ls', 'ls'],
+    ['nice -n 5 ls a=b', 'ls'],
+    ['nice a-b=1 ls', 'a-b=1'], // only env and sudo take assignments
+  ])('%s keeps its verdict', async (command, name) => {
+    expect(parseShellCommand(command).roots[0]?.name).toBe(name);
+    expect(await verdictOf(command, 'yolo')).toBe('allow');
+  });
+});

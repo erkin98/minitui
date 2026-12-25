@@ -96,6 +96,7 @@ function redirectOf(node: SyntaxNode): Redirect {
 //  - A descriptor that is not one digit: the grammar takes a word such as `-v2` for one when it touches the
 //    redirect and gives it no word, though both shells pass it on (`env -u -v2>f curl x` runs curl), and
 //    two digits are a descriptor in bash and a word in dash.
+//  - Digits alone that the grammar leaves as a word when they touch a redirect (`env -u 0<f X curl x`).
 //  - `{name}` touching a redirect: a descriptor in bash, a word in dash and here (`env {a}>f curl x`).
 //  - A redirect after an assignment that ends a pipeline or a list: the grammar takes the assignment for a
 //    whole command, so the command behind the redirect (`ls | X=1 <f curl x; ls`) would be words of `ls`.
@@ -112,7 +113,8 @@ function isMisread(node: SyntaxNode, source: string): boolean {
       }
       const descriptor = node.childForFieldName('descriptor');
       return descriptor === null
-        ? followsNamedDescriptor(source, node.startIndex)
+        ? followsNamedDescriptor(source, node.startIndex) ||
+            followsLoneDigits(source, node.startIndex)
         : !/^[0-9]$/.test(descriptor.text);
     }
     case 'redirected_statement': {
@@ -135,6 +137,16 @@ function followsNamedDescriptor(source: string, redirectAt: number): boolean {
   const open = source.lastIndexOf('{', redirectAt);
   if (open === -1 || !/^\{[A-Za-z_][^ \t]*\}$/.test(source.slice(open, redirectAt))) return false;
   return open === 0 || /[\s;&|<>]/.test(source[open - 1] ?? '');
+}
+
+// Whether a word of digits alone ends where a redirect starts: the shell takes it for the descriptor, and the
+// grammar leaves a `0` as a word (`env -u 0<f X curl x`). The `1` of `2>&1>f` is the target of the redirect before.
+function followsLoneDigits(source: string, redirectAt: number): boolean {
+  let start = redirectAt;
+  while (/[0-9]/.test(source[start - 1] ?? '')) start--;
+  if (start === redirectAt || /[<>]&$/.test(source.slice(Math.max(0, start - 2), start)))
+    return false;
+  return start === 0 || /[\s;&|<>]/.test(source[start - 1] ?? '');
 }
 
 function endsInAssignment(node: SyntaxNode): boolean {

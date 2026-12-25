@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureParserReady } from '../../src/permission/shell/parser.js';
 import { parseShellCommand } from '../../src/permission/shell/roots.js';
+import { ARG_RUNNERS } from '../../src/permission/shell/wrappers.js';
 
 // What the host names must be what a shell runs. The other rows of this folder hold what their author
 // expected of bash; these put made-up lines to the parser and to the two real shells, `/bin/sh` (which the
@@ -36,6 +37,8 @@ const REDIRECTS = [
   '>>f2',
   '>|f1',
   '1>f1',
+  '0>f1',
+  '0<in',
   '2>f2',
   '2> f2',
   '2>&1',
@@ -190,4 +193,137 @@ describe.skipIf(process.platform === 'win32')('the parser against the real shell
     if (words('/bin/sh').length === 1) test.skip('/bin/sh reads &> as bash does on this machine');
     expect(words('/bin/sh')).toEqual(['p a', 'q b']);
   });
+});
+
+// The same question with wrappers in front of the command. The commands above are functions, which a wrapper
+// that is a program cannot see, so here the command is a script that writes down the number of its line.
+// A name no system has: after `env -i` a shell looks in its own default folders (`script` is a program there).
+const PROBE = 'minitui-probe';
+const WRAPPERS: Readonly<Record<string, readonly string[]>> = {
+  env: ['-u X', '-u', '-i', '-', '-uX', '--unset=X', '-iu X', '-C .', '--', '-- -', '-- --x=1'],
+  nice: ['-n 5', '-n', '-5', '--adjustment=5', '--adjustment 5', '-n5', '--'],
+  timeout: ['-k 5', '-s INT', '--foreground', '-k5', '--signal=INT', '-v', '--'],
+  stdbuf: ['-o L', '-oL', '-i 0', '--output=L', '-e 0', '--output L', '--'],
+  time: ['-p', '--', 'V+=1'], // a keyword of bash, which reads the assignment
+  command: ['-p', '--', '-v'],
+  exec: ['-a z', '-c', '-l', '-cl', '-az', '--'],
+  nohup: ['--'],
+  builtin: ['--', 'command', 'exec'],
+  coproc: ['N'],
+};
+// The wrappers the peel knows and this test does not run.
+const NOT_RUN = {
+  'need more rights': ['sudo', 'doas', 'chroot', 'unshare'],
+  'start something else': ['docker', 'npx'],
+  "change the session or the machine's load": ['setsid', 'ionice'],
+};
+const LOOSE_WORDS = [
+  'V=1',
+  'V+=1',
+  'a-b=1',
+  '1=1',
+  '"a b=1"',
+  "'V'=1",
+  '=1',
+  '--x=1',
+  'X',
+  '5',
+  '0',
+  '-',
+  '--',
+  '""',
+  '"-u"',
+  '~',
+];
+const LOOSE_REDIRECTS = [
+  '>f1',
+  '0>f1',
+  '0<in',
+  '<in',
+  '2>f2',
+  '>>f2',
+  '0<&0',
+  '2>&1',
+  '0<&-',
+  '3>f1',
+  '2>&1>f1',
+];
+
+function wrappedLines(count: number, script: string): string[] {
+  const next = numbersFrom(72);
+  const pick = (from: readonly string[]): string => from[Math.floor(next() * from.length)] ?? '';
+  return Array.from({ length: count }, (_, at) => {
+    const parts: string[] = [];
+    for (let left = 1 + Math.floor(next() * 2); left > 0; left--) {
+      // `env` more often than the others: it has the most ways to hide a command
+      const wrapper = next() < 0.35 ? 'env' : pick(Object.keys(WRAPPERS));
+      parts.push(wrapper);
+      for (let more = Math.floor(next() * 3); more > 0; more--) {
+        const kind = next();
+        if (kind < 0.5) parts.push(...pick(WRAPPERS[wrapper] ?? []).split(' '));
+        else parts.push(pick(kind < 0.85 ? LOOSE_WORDS : LOOSE_REDIRECTS));
+      }
+      if (wrapper === 'timeout') parts.push('5');
+    }
+    // between an option and its value as well
+    if (next() < 0.35) {
+      parts.splice(1 + Math.floor(next() * parts.length), 0, pick(LOOSE_REDIRECTS));
+    }
+    // By its full path half of the time: `env -i` leaves no PATH to find it by.
+    return `${parts.join(' ')} ${next() < 0.5 ? script : PROBE} ${at}`;
+  });
+}
+
+// Whether the host knows that the script runs: a root names it, or it stands in a root that asks.
+const accountedFor = (line: string): boolean =>
+  parseShellCommand(line).roots.some(
+    (root) =>
+      root.name === PROBE ||
+      (root.opaque === true && root.argv.some((word) => word.endsWith(PROBE))),
+  );
+
+describe.skipIf(process.platform === 'win32')('the peel against the real shells', () => {
+  let folder = '';
+  let lines: string[] = [];
+  beforeAll(async () => {
+    await ensureParserReady();
+    folder = mkdtempSync(join(tmpdir(), 'minitui-shells-'));
+    mkdirSync(join(folder, 'bin'));
+    mkdirSync(join(folder, 'cwd'));
+    writeFileSync(join(folder, 'cwd', 'in'), '');
+    const script = join(folder, 'bin', PROBE);
+    writeFileSync(script, `#!/bin/sh\necho "$1" >>${quoted(join(folder, 'log'))}\n`);
+    chmodSync(script, 0o755);
+    lines = wrappedLines(2000, script);
+  });
+  afterAll(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('runs every wrapper the peel knows, but for the ones named with a reason', () => {
+    const known = [...Object.keys(WRAPPERS), ...Object.values(NOT_RUN).flat()];
+    expect(known.sort()).toEqual([...ARG_RUNNERS].sort());
+  });
+
+  it.each(['/bin/sh', 'bash'])(
+    'no script %s runs is hidden from the host',
+    (shell) => {
+      const read = lines.filter((line) => !parseShellCommand(line).parseError);
+      const all = join(folder, 'all');
+      writeFileSync(join(folder, 'log'), '');
+      writeFileSync(all, read.map((line) => `( eval ${quoted(line)}; wait )`).join('\n'));
+      const run = spawnSync(shell, [all], {
+        cwd: join(folder, 'cwd'),
+        stdio: 'ignore',
+        timeout: 60_000,
+        env: { PATH: `${join(folder, 'bin')}:/usr/bin:/bin`, HOME: folder },
+      });
+      if (run.error !== undefined) throw run.error;
+      const ran = readFileSync(join(folder, 'log'), 'utf8').split('\n').filter(Boolean);
+      expect(ran.length).toBeGreaterThanOrEqual(300);
+      const hidden = ran.map((at) => lines[Number(at)] ?? at).filter((line) => !accountedFor(line));
+      expect(hidden).toEqual([]);
+    },
+    90_000,
+  );
 });

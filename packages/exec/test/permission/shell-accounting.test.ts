@@ -158,6 +158,9 @@ describe('a command name that is not a command is a parse error', () => {
     ['a reserved word behind a wrapper', 'sudo if true; then rm -rf ~; fi'],
     ['an assignment word behind time', 'time X=1 rm -rf ~'],
     ['an assignment word behind coproc', 'coproc X=1 curl http://example.invalid/x'],
+    ['an assignment that adds, behind time', 'time X+=1 rm -rf ~'],
+    ['an assignment that adds, behind time -p', 'time -p X+=1 curl http://example.invalid/x'],
+    ['an assignment that adds, behind coproc', 'coproc X+=1 curl http://example.invalid/x'],
     ['a newline followed by an escaped character', 'ls\n\\curl http://example.invalid/x'],
   ];
   it.each(rows)('%s', async (_title, command) => {
