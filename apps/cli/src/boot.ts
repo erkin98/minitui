@@ -281,16 +281,25 @@ export function registerTerminalRestore(options: RestoreOptions): TerminalRestor
     return left;
   };
 
+  // A system that cannot send the signal (Windows knows no SIGHUP) must not leave minitui running.
+  const raise = (signal: TerminatingSignal): void => {
+    try {
+      proc.raise(signal);
+    } catch {
+      proc.exit(1);
+    }
+  };
+
   proc.onExit(() => void leave());
   for (const signal of TERMINATING_SIGNALS) {
     proc.onSignal(signal, () => {
       if (signal === 'SIGINT' && left !== undefined) {
-        proc.raise(signal);
+        raise(signal);
         return;
       }
       if (ending) return;
       ending = true;
-      void leave().then(() => proc.raise(signal));
+      void leave().then(() => raise(signal));
     });
   }
   proc.onCrash((reason) => {

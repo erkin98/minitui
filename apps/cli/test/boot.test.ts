@@ -398,6 +398,23 @@ describe('a terminating signal', () => {
     expect(second.events).toEqual(['quiet', 'terminal', 'raise:SIGTERM']);
   });
 
+  it('ends with 1 when the system cannot send the signal again', async () => {
+    const fake = fakeProcess();
+    registerTerminalRestore({
+      out: { write: () => {} },
+      proc: {
+        ...fake.proc,
+        raise: () => {
+          throw new Error('ENOSYS');
+        },
+      },
+      formatCrash: identity,
+    });
+    fake.fireSignal('SIGHUP');
+    await turn();
+    expect(fake.exits).toEqual([1]);
+  });
+
   it('after the exit event nothing is written twice', () => {
     const { events, fireExit, fireSignal } = leaving();
     fireExit();
