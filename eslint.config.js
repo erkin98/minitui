@@ -211,8 +211,8 @@ try {
   localIgnores = [];
 }
 
-// Floor on the local-only ignores loaded above: this config and eslint.ignores.local.mjs are
-// both untracked, so an entry there could silently disable linting on a real repo tree — the
+// Floor on the local-only ignores loaded above: eslint.ignores.local.mjs is untracked, so an entry
+// there could silently disable linting on a real repo tree — the
 // vacuous-gate failure the policy fixtures exist to prevent, one level up. Reject any local
 // ignore that targets a tracked tree; the repo's own intentional ignores live in the config's
 // ignores block below, not here.

@@ -51,8 +51,8 @@ pre-push:
   commands:
     lint:
       priority: 5
-      # Repo-wide, not just staged: pre-commit's eslint sees {staged_files} only, so a
-      # rule change or a file touched outside the hook can leave the tree reding with
+      # Repo-wide, as in pre-commit, and run again here: a commit made without the hook, or a file
+      # touched outside it, can leave the tree failing with
       # every commit green. CI (.github/workflows/ci.yml) runs lint again only for pull
       # requests and pushes to master, so a push of a feature branch has no other check.
       run: pnpm run lint

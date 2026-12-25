@@ -369,6 +369,31 @@ describe('cliMain: the API key stays out of everything it writes', () => {
     expect(cleaned).not.toContain(KEY);
   });
 
+  it.each([
+    ['a line end', `${KEY}\n`],
+    ['a Windows line end', `${KEY}\r\n`],
+    ['blanks around it', `  ${KEY} `],
+  ])('an API key with %s is found and hidden without it', async (_name, given) => {
+    const h = harness({
+      env: { ANTHROPIC_API_KEY: given },
+      run: () => Promise.reject(new Error(`bad header for ${KEY}`)),
+    });
+    expect(await cliMain(['merge'], h.deps)).toBe(1);
+    expect(h.err.join('\n')).toContain('bad header for');
+    expect(h.err.join('\n')).not.toContain(KEY);
+    const patterns = h.built[0]?.redactionPolicy?.extraSecretPatterns ?? [];
+    expect(patterns.some((p) => new RegExp(p.source, p.flags).test(`with ${KEY} in it`))).toBe(
+      true,
+    );
+  });
+
+  it('a key of blanks alone is no key', async () => {
+    const h = harness({ env: { ANTHROPIC_API_KEY: ' \r\n' } });
+    expect(await cliMain(['merge'], h.deps)).toBe(1);
+    expect(h.err).toEqual(['minitui: ANTHROPIC_API_KEY is not set']);
+    expect(h.built).toEqual([]);
+  });
+
   it('an API key with regular-expression characters still matches exactly', async () => {
     const odd = 'sk-a.b*c+d(e)[f]';
     const h = harness({ env: { ANTHROPIC_API_KEY: odd } });

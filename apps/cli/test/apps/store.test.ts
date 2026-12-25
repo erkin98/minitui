@@ -208,7 +208,8 @@ describe('opening an app', () => {
 
   it('finds nothing at a path, nor at a name that is not there', async () => {
     const { store, dir } = await appWith(1);
-    for (const name of ['../apps/p', 'x/../p', './p', dir, '', '.', '..', 'q']) {
+    const long = 'p'.repeat(300); // longer than a folder's name can be
+    for (const name of ['../apps/p', 'x/../p', './p', dir, '', '.', '..', 'q', long]) {
       expect([name, await store.open(name)]).toEqual([name, { kind: 'none' }]);
     }
   });

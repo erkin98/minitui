@@ -176,20 +176,6 @@ export function withSynchronizedOutput(stdout: NodeJS.WriteStream): NodeJS.Write
   });
 }
 
-// ONE immutable prepare pass at bind + every update:
-//  1. hasCanonicalKeys on the raw spec — the key predicate, first, because the sanitiser walks a graph
-//     that shares references as a tree (exponential);
-//  2. sanitizeSpecStrings — the SPEC sanitize chokepoint;
-//  3. assertSpecOnCatalog — synchronous allowlist gate;
-//  4. checkElementTree — children form a tree within the depth bound;
-//  5. a `watch` map is refused (the installed renderer has no watch implementation);
-//  6. binding rewrite (`on`, single or array): the result has EXACTLY the keys action and params —
-//     confirm, the onSuccess/onError callback chains and every unknown key are dropped, because
-//     json-render's confirmation dialog renders agent-authored confirm text when present and its
-//     action provider runs onSuccess.set (ungated state write) / onSuccess.action (secondary
-//     action) / onError.* past the frozen action grammar — and gated actions get params[ELEMENT_KEY]
-//     injected (handlers receive ONLY params — there is no other element-key channel);
-//  7. props normalized to {} (json-render's element props field is required).
 // Each element type the spec uses is resolved through the binding once, here, before any render. A type
 // that resolves to nothing is refused: a marker in the frame would hide that the catalog lists a
 // component the renderer cannot draw.
@@ -243,6 +229,21 @@ function rewriteBindings(
   return rewritten;
 }
 
+// ONE immutable prepare pass at bind + every update:
+//  1. hasCanonicalKeys on the raw spec — the key predicate, first, because the sanitiser walks a graph
+//     that shares references as a tree (exponential);
+//  2. sanitizeSpecStrings — the SPEC sanitize chokepoint;
+//  3. assertSpecOnCatalog — synchronous allowlist gate;
+//  4. checkElementTree — children form a tree within the depth bound;
+//  5. refuseUnbound — every element type the spec uses has a component;
+//  6. a `watch` map is refused (the installed renderer has no watch implementation);
+//  7. binding rewrite (`on`, single or array): the result has EXACTLY the keys action and params —
+//     confirm, the onSuccess/onError callback chains and every unknown key are dropped, because
+//     json-render's confirmation dialog renders agent-authored confirm text when present and its
+//     action provider runs onSuccess.set (ungated state write) / onSuccess.action (secondary
+//     action) / onError.* past the frozen action grammar — and gated actions get params[ELEMENT_KEY]
+//     injected (handlers receive ONLY params — there is no other element-key channel);
+//  8. props normalized to {} (json-render's element props field is required).
 function prepareSpec(
   spec: AppSpec,
   catalog: MinituiCatalog,

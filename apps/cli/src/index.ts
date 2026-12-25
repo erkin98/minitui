@@ -218,7 +218,9 @@ export async function cliMain(argv: readonly string[], deps: CliDeps = {}): Prom
   }
 
   // A missing key is a one-line error now, not a provider failure in the middle of a half-built screen.
-  const apiKey = env.ANTHROPIC_API_KEY;
+  // Trimmed here, once: a key read from a file can end with a line break. The request would go through with
+  // it, and the key would then be looked for in the wrong form wherever it has to be hidden.
+  const apiKey = env.ANTHROPIC_API_KEY?.trim();
   if (apiKey === undefined || apiKey === '') {
     err('minitui: ANTHROPIC_API_KEY is not set');
     return 1;

@@ -19,8 +19,7 @@ export default defineConfig({
       // The release-script + workflow tests live OUTSIDE every package (under scripts/ and
       // .github/), so no package glob reaches them — a dedicated inline project runs them under a
       // plain `vitest run` (`test:all`) and under `vitest run --project release-scripts` (the
-      // release CI lane). Globs, not bare paths (a lone .test.ts is silently dropped). Empty
-      // until those tests land — an inert no-op, zero matches.
+      // release CI lane). Globs, not bare paths (a lone .test.ts is silently dropped).
       {
         test: {
           ...sharedVitestConfig.test,

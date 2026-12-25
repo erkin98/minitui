@@ -7,7 +7,7 @@
 
 A terminal agent that builds small apps on demand and runs them behind a permission gate and an OS sandbox.
 
-You say what you want: _merge these two videos_, _join the clips in this folder, intro first_. minitui does not paste a wall of shell at you, and today it does not run code a model wrote. It assembles a small interactive form from a fixed, trusted catalog of components, draws it in your terminal, and runs the commands behind it only after the host has parsed them, checked them against a deny-first permission engine, and wrapped them in a sandbox.
+You say what you want: _merge these two videos_, _join intro.mp4, talk.mp4 and outro.mp4 into day.mp4_. minitui does not paste a wall of shell at you, and today it does not run code a model wrote. It assembles a small interactive form from a fixed, trusted catalog of components, draws it in your terminal, and runs the commands behind it only after the host has parsed them, checked them against a deny-first permission engine, and wrapped them in a sandbox.
 
 Where it is going: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The engine is built and tested, and so are the part that asks the model for the program and the one that keeps an app and its versions on your disk. The rest is not, and no screen uses any of them yet. The catalog below is what ships today.
 
@@ -48,8 +48,8 @@ Where it is going: the model writes the whole small app as a program, and minitu
 
 - **A fault in V8.** The closed engine's wall is WebAssembly, and Node's permission flags are the second one. A program that broke out through a fault in V8 itself could end your other programs and, on Node 22 and 24, open a connection. The engine does not run inside the OS sandbox yet.
 - **Interpreters and `find`.** The engine cannot model what `python -c` or `find -exec` will do. By default they need your approval. With `--yolo` they run without a question unless the floor refuses the text, and the promise rests on the sandbox.
-- **The floor is a list, not a proof.** It names the common secret files, key types and network tools, and it reads the text of a command. Equivalent spellings it does not name are caught only by the sandbox, which is why the sandbox is the control and the floor is a second layer.
-- **Platforms.** Linux and macOS are the targets. Windows is not supported: the sandbox handle refuses gated execution there before it loads the runtime. Ubuntu 26.04 is not supported yet: its AppArmor profile for bubblewrap (`bwrap-userns-restrict`) leaves the sandbox's inner stage without capabilities, so the sandbox cannot start and minitui refuses every gated action there. Linux sessions have been run by hand. On macOS 15 the test suites and the live sandbox suites pass in CI; no session has been run there by hand.
+- **The floor is a list, not a proof.** It names the common secret files, key types and network tools, and it reads the text of a command. What it does not catch is left to the sandbox, which denies reading a short list of folders and files in your home (`~/.ssh`, `~/.aws` and the like). A `.env` or a key file anywhere else is guarded by the floor alone: in a spelling the floor does not know, a command that you approve, or that `--yolo` lets through, can read it.
+- **Platforms.** Linux and macOS are the targets. Windows is not supported: the sandbox handle refuses gated execution there before it loads the runtime. Ubuntu 26.04 is not supported yet: its AppArmor profile for bubblewrap (`bwrap-userns-restrict`) leaves the sandbox's inner stage without capabilities, so the sandbox cannot start and minitui refuses every gated action there. Linux sessions have been run by hand. On macOS 15 the test suites and the live sandbox suites passed in CI before the closed engine was added; what is newer has not run there yet, and no session has been run there by hand.
 - **Hidden secrets are a list too.** Secrets are looked for in what tools give back, in error texts and in the lines of a file you show, by their known forms and by the names in front of them (`password: ...`). What you type goes to the model as you typed it, and so does an app's own code; only your own API key is taken out of both. A secret of another form, under another name, is not found. Some harmless text is hidden with them, such as a template value behind `password:`.
 - **End to end.** Each guarantee above is tested at its own boundary, and the integration suites run the packages together with stand-ins for the model, the process spawn and the output file. A full session with a real model, the consent box and a merge under a live sandbox has been run by hand on Linux through the built `minitui` command. It has not been run on macOS, and no automated test calls a real model. Below that, the runner and router have merged two clips with audio under the sandbox on Linux, and refused a second merge to the same output, a write outside the merge policy, and a dispatch after an abort.
 
@@ -64,7 +64,7 @@ Two ways of letting a model touch your machine, and both are bad:
 - **Generated shell** is opaque. Nobody reads a forty-flag `ffmpeg` line before pressing enter.
 - **Generated code** is unbounded. A script the model wrote can do anything the model, or whoever prompted it, wants.
 
-minitui takes a third route. In the code that ships today the model never emits code. It emits a _declarative spec_ that can only name components and actions from a frozen catalog. The model proposes, and the host decides: the host parses the real command, shows you the resolved text (never the model's description of it), and enforces the policy.
+minitui takes a third route. In the code that ships today the model never emits code. It emits a _declarative spec_ that can only name components and actions from a frozen catalog. The model proposes, and the host decides: the host builds the command, parses it, shows you what it does with which files (never the model's description of it), and enforces the policy.
 
 The route its owner has decided, of which the engine, the part that asks the model for a program and the one that keeps apps are built, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
 
@@ -102,23 +102,25 @@ The spec is the only thing the model produces, and it enters the host only throu
 
 ### The consent box
 
-When the engine cannot decide on its own, the host draws this over the app and hides the app until you answer. The structure (headline, resolved command, affected paths, key line) and the key line itself are real; the wording of the other lines is illustrative.
+When the engine cannot decide on its own, the host draws this in place of the app until you answer. It is the box for a merge of two clips, as the program draws it in a terminal of 64 columns:
 
 ```text
 ╔══════════════════════════════════════════════════════════════╗
-║ Run this command on your machine?                            ║
+║ Merge the selected videos into /home/ann/merged.mp4 using li ║
+║ bx264                                                        ║
 ║                                                              ║
-║ ffmpeg -i 'intro.mp4' -i 'clip 2.mp4' -filter_complex        ║
-║ 'concat=n=2:v=1:a=1' 'merged.mp4'                            ║
+║ 'ffmpeg' '-i' '/home/ann/intro.mp4' '-i' '/home/ann/clip 2.m ║
+║ p4' '-c:v' 'libx264' '/home/ann/merged.mp4'                  ║
 ║                                                              ║
-║ reads  ./intro.mp4  ./clip 2.mp4                             ║
-║ writes ./merged.mp4                                          ║
+║ · /home/ann/intro.mp4                                        ║
+║ · /home/ann/clip 2.mp4                                       ║
+║ · /home/ann/merged.mp4                                       ║
 ║                                                              ║
 ║ Allow? [a]lways / [y]es / [n]o (Esc denies)                  ║
 ╚══════════════════════════════════════════════════════════════╝
 ```
 
-The command is the host's own resolved, shell-quoted text. Characters that could disguise it (control characters, invisible and bidirectional formatting) are replaced with U+FFFD rather than drawn. If the request does not fit on the screen, it cannot be allowed, only denied. `always` is a narrow, session-only grant.
+The box shows the program, the files, the codec and the output, never a sentence of the model's. The exact call has more in it: options that keep `ffmpeg` to local files of known formats, how the clips are joined, and at times a list file. minitui builds that call from the same values and adds the rest itself. Characters that could disguise the text (control characters, invisible and bidirectional formatting) are replaced with U+FFFD rather than drawn. If the request does not fit on the screen, it cannot be allowed, only denied. `always` is a narrow, session-only grant.
 
 ## Install
 
@@ -145,7 +147,7 @@ pnpm build
 
 - An Anthropic API key, read from `ANTHROPIC_API_KEY`.
 
-Windows is refused by design. On macOS the test suites and the live sandbox suites pass in CI (macOS 15); no session has been run there by hand.
+Windows is refused by design. On macOS 15 the test suites and the live sandbox suites passed in CI before the closed engine was added; what is newer has not run there yet, and no session has been run there by hand.
 
 ## Usage
 

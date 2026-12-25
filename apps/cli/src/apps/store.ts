@@ -101,7 +101,8 @@ async function readApp(root: string, name: string): Promise<KeptApp | null> {
   const dir = join(root, name);
   const numbers = new Set<number>();
   let files: readonly string[] = [];
-  if (!(await unless('ENOENT ENOTDIR', async () => (files = await readdir(dir))))) return null;
+  if (!(await unless('ENOENT ENOTDIR ENAMETOOLONG', async () => (files = await readdir(dir)))))
+    return null;
   for (const file of files) {
     const v = FACTS.exec(file)?.[1];
     if (v !== undefined) numbers.add(Number(v));
