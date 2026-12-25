@@ -74,7 +74,7 @@ function hasOnlyKnownNodes(node: SyntaxNode): boolean {
 const namedKids = (node: SyntaxNode): SyntaxNode[] =>
   node.namedChildren.filter((child): child is SyntaxNode => child !== null);
 
-// One redirect: its operator token (`>`, `>>`, `2>`'s `>`, `&>>`, …) and its destination words. The
+// One redirect: its operator token (`>`, `>>`, `2>`'s `>`, …) and its destination words. The
 // grammar reads every word after the first destination as part of the redirect (`rm 2>/dev/null -rf ~`
 // gives the redirect three destinations after the descriptor), so only the first is a target.
 interface Redirect {
@@ -88,6 +88,59 @@ function redirectOf(node: SyntaxNode): Redirect {
     .childrenForFieldName('destination')
     .filter((child): child is SyntaxNode => child !== null);
   return { operator, destinations };
+}
+
+// Whether the grammar reads other words here than the shell that will run them. It reads bash, and the
+// sandbox runs `/bin/sh`, which is dash on some systems and bash on others.
+//  - `&>` and `&>>`: in dash `a &>f b` is `a` in the background, followed by the command `b`.
+//  - A descriptor that is not one digit: the grammar takes a word such as `-v2` for one when it touches the
+//    redirect and gives it no word, though both shells pass it on (`env -u -v2>f curl x` runs curl), and
+//    two digits are a descriptor in bash and a word in dash.
+//  - `{name}` touching a redirect: a descriptor in bash, a word in dash and here (`env {a}>f curl x`).
+//  - A redirect after an assignment that ends a pipeline or a list: the grammar takes the assignment for a
+//    whole command, so the command behind the redirect (`ls | X=1 <f curl x; ls`) would be words of `ls`.
+//  - A command between redirects, two before it and one after (`>f 2>&1 curl x >g`), or the one word after
+//    `>&-` (`env >&- reboot`): the grammar takes the words for files.
+//  - A word that holds a blank: the grammar joins braces that stand side by side (`} {`).
+// Shown by putting made-up lines to both shells: `test/permission/shell-against-real.test.ts`.
+function isMisread(node: SyntaxNode, source: string): boolean {
+  switch (node.type) {
+    case 'file_redirect': {
+      const { operator, destinations } = redirectOf(node);
+      if (operator.startsWith('&>') || (operator.endsWith('-') && destinations.length > 0)) {
+        return true;
+      }
+      const descriptor = node.childForFieldName('descriptor');
+      return descriptor === null
+        ? followsNamedDescriptor(source, node.startIndex)
+        : !/^[0-9]$/.test(descriptor.text);
+    }
+    case 'redirected_statement': {
+      const body = node.childForFieldName('body');
+      if (body !== null) return endsInAssignment(body);
+      return namedKids(node).some((kid) => redirectOf(kid).destinations.length > 1);
+    }
+    case 'word':
+      return /[ \t]/.test(node.text.replace(/\\./g, ''));
+    default:
+      return false;
+  }
+}
+
+const hasMisreadNode = (node: SyntaxNode, source: string): boolean =>
+  isMisread(node, source) || namedKids(node).some((kid) => hasMisreadNode(kid, source));
+
+// Whether a whole word `{name}` or `{name[...]}` ends where a redirect starts; `${HOME}>f` is not one.
+function followsNamedDescriptor(source: string, redirectAt: number): boolean {
+  const open = source.lastIndexOf('{', redirectAt);
+  if (open === -1 || !/^\{[A-Za-z_][^ \t]*\}$/.test(source.slice(open, redirectAt))) return false;
+  return open === 0 || /[\s;&|<>]/.test(source[open - 1] ?? '');
+}
+
+function endsInAssignment(node: SyntaxNode): boolean {
+  if (node.type !== 'pipeline' && node.type !== 'list') return false;
+  const last = namedKids(node).at(-1);
+  return last !== undefined && (last.type === 'variable_assignment' || endsInAssignment(last));
 }
 
 // A command the walk found, before the wrapper peel. `owned` lists every argument-position node this
@@ -313,11 +366,12 @@ function hasOperand(argv: readonly string[]): boolean {
   return false;
 }
 
-// Whether the host can fully account for what a root runs or touches. An assignment (a leading one, or
-// a standalone one earlier in the command) can change what runs; an operand the host cannot resolve
-// (a glob, a brace, an expansion other than exact `$HOME`) is a word the shell decides later; a
-// relative `..` operand of rm cannot be resolved without a working directory; neither can any relative
-// operand of rm once the command changes directory (`directoryChanged`: it holds a `cd` or `pushd`, or a
+// Whether the host can fully account for what a root runs or touches. An assignment (a leading one, a
+// standalone one earlier in the command, or a builtin beside this root that stores what it reads:
+// `variablesChanged` in rootsOf) can change what runs; an operand the host cannot resolve (a glob, a
+// brace, an expansion other than exact `$HOME`) is a word the shell decides later; a relative `..`
+// operand of rm cannot be resolved without a working directory; neither can any relative operand of rm
+// once the command changes directory (`directoryChanged`: it holds one of DIRECTORY_BUILTINS, or a
 // wrapper option set the directory for this root); and no operand of rm at all, absolute ones included,
 // once a wrapper changes the root (`rootChanged`: `chroot NEWROOT`, `sudo -R`, `unshare -R`), because
 // every path then names a place inside the new root.
@@ -384,12 +438,17 @@ function evaluatesQuotedOperand(name: string, argv: readonly string[]): boolean 
   return letter !== undefined && operands.some((token) => hasShortOption(token, letter));
 }
 
-// Whether this raw root, once its wrappers are peeled, is a command that changes the working
-// directory of the shell it runs in (`builtin cd /` peels to `cd`).
-function changesDirectory(raw: RawRoot, fold: boolean): boolean {
-  if (raw.cmd === undefined) return false;
-  const { name } = unwrapArgv([...argvOf(raw.cmd), ...raw.absorbed], fold);
-  return name === 'cd' || name === 'pushd';
+// The commands that change the working directory of the shell they run in; `chdir` is dash's other name
+// for `cd`.
+const DIRECTORY_BUILTINS: ReadonlySet<string> = new Set(['cd', 'chdir', 'pushd', 'popd']);
+
+// The builtins that store what they read under a name they are given, `HOME` and `PATH` included.
+const STORING_BUILTINS: ReadonlySet<string> = new Set(['read', 'mapfile', 'readarray', 'getopts']);
+
+// The name of a raw root once its wrappers are peeled (`builtin cd /` peels to `cd`).
+function peeledName(raw: RawRoot, fold: boolean): string | undefined {
+  if (raw.cmd === undefined) return undefined;
+  return unwrapArgv([...argvOf(raw.cmd), ...raw.absorbed], fold).name;
 }
 
 function fail(raw: string): ParsedCommand {
@@ -442,7 +501,12 @@ function redirectOnlyRoots(raw: RawRoot): CommandRoot[] | undefined {
 // bottomed out at an empty inner command; set ONLY when true, so a resolvable root keeps the plain
 // shape. Each peeled wrapper is ALSO emitted as its own non-opaque root so a managed `deny sudo`
 // still fires and no inner grant silently covers the wrapped form; the inner root stays FIRST.
-function rootsOf(raw: RawRoot, fold: boolean, afterCd: boolean): CommandRoot[] | undefined {
+function rootsOf(
+  raw: RawRoot,
+  fold: boolean,
+  directoryChanged: boolean,
+  variablesChanged: boolean,
+): CommandRoot[] | undefined {
   if (raw.cmd === undefined) return redirectOnlyRoots(raw);
   if (commandNameHasExpansion(raw.cmd) || commandNameHasGlob(raw.cmd)) return undefined;
   const words = [...argvOf(raw.cmd), ...raw.absorbed];
@@ -462,8 +526,9 @@ function rootsOf(raw: RawRoot, fold: boolean, afterCd: boolean): CommandRoot[] |
   const opaque =
     peelOpaque ||
     skippedAssignment ||
+    variablesChanged ||
     evaluatesQuotedOperand(name, argv) ||
-    isOpaqueByOperands(raw, name, argv, afterCd || setsDirectory, setsRoot);
+    isOpaqueByOperands(raw, name, argv, directoryChanged || setsDirectory, setsRoot);
   const inner: CommandRoot = opaque ? { name, argv: full, opaque: true } : { name, argv: full };
   return [inner, ...peeled.flatMap((wrapper) => wrapperRoots(wrapper, argv, extras))];
 }
@@ -471,7 +536,8 @@ function rootsOf(raw: RawRoot, fold: boolean, afterCd: boolean): CommandRoot[] |
 // The extraction step, separate from the parse so a test can hand it a collector that drops a word.
 // Every argument-position node of the tree must be owned by exactly one raw root, and two consecutive
 // word-like pieces of one argument list must be separated by spaces or tabs only (not touching, no
-// escaped space the grammar dropped); otherwise the command is a parse error, denied in every mode.
+// escaped space the grammar dropped), and nothing may be read otherwise than the shells read it; otherwise
+// the command is a parse error, denied in every mode.
 export function extractParsedCommand(
   command: string,
   root: SyntaxNode,
@@ -484,14 +550,20 @@ export function extractParsedCommand(
       root,
       raw.flatMap((r) => r.owned),
     ).length > 0 ||
-    hasHiddenWords(root, command)
+    hasHiddenWords(root, command) ||
+    hasMisreadNode(root, command)
   )
     return fail(command);
   const roots: CommandRoot[] = [];
-  // any `cd` or `pushd` anywhere in the command, before or after a delete, makes a relative delete opaque
-  const afterCd = raw.some((r) => changesDirectory(r, fold));
-  for (const r of raw) {
-    const made = rootsOf(r, fold, afterCd);
+  // both are asked of the whole command, before or after a root: the parts of a pipeline, and of a list
+  // with `&`, run side by side
+  const names = raw.map((r) => peeledName(r, fold) ?? '');
+  const directoryChanged = names.some((name) => DIRECTORY_BUILTINS.has(name));
+  const storing = names.flatMap((name, at) => (STORING_BUILTINS.has(name) ? [at] : []));
+  for (const [at, r] of raw.entries()) {
+    // a builtin that stores something is judged as before when nothing else stands beside it
+    const variablesChanged = storing.some((other) => other !== at);
+    const made = rootsOf(r, fold, directoryChanged, variablesChanged);
     if (made === undefined) return fail(command);
     roots.push(...made);
   }

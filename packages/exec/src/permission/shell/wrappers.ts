@@ -5,7 +5,8 @@ import { foldCase } from './host.js';
 // We gate the SPAWNER itself and force ask — we never strip-and-trust the inner string.
 // The second half of the list holds shells, command-string builtins and runners the option tables
 // below do not model: their inner command cannot be located reliably, so they are not peeled.
-// `compgen` is there because its `-W` word list and its `-C` command are run like `eval` text.
+// `compgen` is there because its `-W` word list and its `-C` command are run like `eval` text, and `jobs`
+// because `jobs -x` starts the program that follows it.
 export const OPAQUE_SPAWNERS: ReadonlySet<string> = new Set([
   'sh',
   'bash',
@@ -40,6 +41,7 @@ export const OPAQUE_SPAWNERS: ReadonlySet<string> = new Set([
   'systemd-run',
   'parallel',
   'compgen',
+  'jobs',
 ]);
 
 // Arg-runners: take an inner argv we CAN re-resolve, so we peel the wrapper and gate the inner

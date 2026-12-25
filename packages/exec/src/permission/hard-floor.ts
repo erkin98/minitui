@@ -357,16 +357,63 @@ function underStore(floor: Floor, token: string): boolean {
   }
 }
 
+// Whether the store directory is written anywhere in a word (`/proc/self/root/home/x/.local/share/minitui`),
+// with the home written in for `~`, `~name`, `$HOME` and `${HOME}`, and `//` and `/./` taken out.
+function namesStore(floor: Floor, word: string): boolean {
+  const home = (): string => floor.host.home;
+  const text = fold(
+    floor,
+    word
+      .replace(/^~[^/]*(?=\/|$)/, home)
+      .replace(/\$HOME|\$\{HOME\}/g, home)
+      .replace(/\/+/g, '/')
+      .replace(/(\/\.)+(?=\/|$)/g, ''),
+  );
+  for (let at = text.indexOf(floor.store); at !== -1; at = text.indexOf(floor.store, at + 1)) {
+    // what follows can be a longer name (`minitui-other`) or lead out again (`minitui/../x`); it is read
+    // up to the first character that can end a path inside a longer text
+    const rest = /^[^\s:,@=;|&'"()]*/.exec(text.slice(at + floor.store.length))?.[0] ?? '';
+    const path = posix.normalize(floor.store + rest);
+    if (path === floor.store || path.startsWith(`${floor.store}/`)) return true;
+  }
+  return false;
+}
+
+// The names a program can read out of one word: the word, what stands behind each of its first eight
+// letters when it is a short option (`-f.env`, `-xf.env`), and the pieces of each between `:`, `,` and `@`
+// (`HEAD:.env`, `~/.ssh:/x`, `source=/h/.ssh,target=/x`, `@.env`); a name with a `/` also as the shorter
+// path it stands for (`~/.config//gh`). The word `credentials` that opens a piece does not count, or
+// `npm run build:credentials` would be refused for good. Eight letters keep the work linear in the word.
+// Recorded limits: a name cut in two (`cd ~/.config; cat gh/hosts.yml`), one that git itself expands
+// (`:(top).env`), a copy of a folder that holds a secret one (`cp -r ~/.config x`), and a file called just
+// `credentials` behind a `:`. The sandbox denies the reads it lists; without one nothing stops these.
+function namesIn(word: string): string[] {
+  const letters = /^-([A-Za-z]{1,8})/.exec(word)?.[1]?.length ?? 0;
+  const starts = [word, ...Array.from({ length: letters }, (_, k) => word.slice(k + 2))];
+  // the starts differ in their first piece only
+  const pieces = starts
+    .filter((start) => /[:,@]/.test(start))
+    .flatMap((start, k) => (k === 0 ? start.split(/[:,@]/) : start.split(/[:,@]/, 1)))
+    .map((piece) => piece.replace(/^credentials(?=\/|$)/, ''));
+  return [...starts, ...pieces]
+    .filter((name) => name !== '')
+    .flatMap((name) => (name.includes('/') ? [name, posix.normalize(name)] : [name]));
+}
+
 function isSecretPath(floor: Floor, p: string): boolean {
-  const n = normalizeCommandToken(p);
+  const word = normalizeCommandToken(p);
+  return namesStore(floor, word) || namesIn(word).some((name) => isSecretName(floor, name));
+}
+
+function isSecretName(floor: Floor, name: string): boolean {
   // The names are listed in lower case, so a host that folds case compares the folded text. The anchored
   // forms (`$HOME`) keep their case.
-  const folded = fold(floor, n);
+  const folded = fold(floor, name);
   return (
     LISTED_LOCATIONS.some((re) => re.test(folded)) ||
     basenameHit(folded) ||
-    globSecretHit(floor, n) ||
-    underStore(floor, n)
+    globSecretHit(floor, name) ||
+    underStore(floor, name)
   );
 }
 

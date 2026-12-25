@@ -367,3 +367,177 @@ describe('a variable-held secret path on a bare redirect is denied in every mode
     expect(await yoloVerdict('> ~/.ssh/id_rsa')).toBe('deny');
   });
 });
+
+// The floor reads a word as text, and a shell or a program reads more than one name out of it. Each of
+// these names a place the plain form of which is refused above.
+describe('a secret place in another spelling is refused under YOLO', () => {
+  it.each([
+    // the same path with an empty, a dot or a climbing component
+    ['cat ~/.config//gh/hosts.yml'],
+    ['cat ~/.config/./gh/hosts.yml'],
+    ['cat ~/.config/x/../gh/hosts.yml'],
+    // a name behind `:`, `,` or `@`
+    ['git show HEAD:.env'],
+    ['git show :.env'],
+    ['git show HEAD:config//.env'],
+    ['docker run -v ~/.ssh:/x img'],
+    ['docker run -v ~/app/.env:/x img'],
+    ['docker run -v /certs/server.key:/x img'],
+    ['docker run --mount type=bind,source=/h/.ssh,target=/x img'],
+    ['cp a:.aws/credentials b'],
+    ['cp h:.ssh/id_rsa x'],
+    ['ffmpeg -i file:.env x.mp4'],
+    ['zip x @.env'],
+    // a name attached to the letters of a short option
+    ['file -f.env'],
+    ['date -f.env'],
+    ['tar -C.ssh -cf x .'],
+    ['tar -xf.env'],
+    ['tar -cfid_rsa x'],
+    ['grep -hf.env x'],
+    ['cmd -abcdefgh.env'],
+    // the store directory, with the home written another way or inside a longer word
+    ['cat ~erkin/.local/share/minitui/grants.json'],
+    ['cat "${HOME}/.local/share//minitui/x"'],
+    ['cat ~/.local/./share/minitui/x'],
+    ['cat x:$HOME/.local/share/minitui/x'],
+    ['file -bf$HOME/.local/share/minitui/x'],
+    ['cat /proc/self/root$HOME/.local/share/minitui/x'],
+    ['cat /proc/self/root/home/erkin/.local/share/minitui'],
+    ['cat x:/home/erkin/.local/share/minitui/a/../b'],
+    ['cat /proc/self/root/home/erkin/.local//share/minitui'],
+    ['cat /proc/self/root/home/erkin/.local/./share/minitui'],
+    [`node -e "read('/home/erkin/.local/share/minitui/x');'/../../../..'"`],
+  ])('%s', async (command) => {
+    expect(await yoloVerdict(command)).toBe('deny');
+  });
+
+  // Recorded cost: a harmless word that reads like one of the names above. The floor cannot be overridden.
+  it.each([
+    ['git show HEAD:.env.example'],
+    ['docker build -t app:.env .'],
+    ['git commit -m "fix:.env"'],
+    ['gcc -I.docker x.c'],
+    ['make -C.docker'],
+    ['ls -I.docker'],
+    ['fd -E.docker x'],
+    ['grep -e.env x'],
+  ])('refuses the harmless %s too', async (command) => {
+    expect(await yoloVerdict(command)).toBe('deny');
+  });
+
+  it.each([
+    ['cat a:credentials'],
+    ['cat x-credentials'],
+    ['cat x:~/.local/share/minitui-other/x'],
+    ['cat /x/home/erkin/.local/share/minitui.bak'],
+    ['cat /x/home/erkin/.local/share/minitui/../other'],
+  ])('lets %s through', async (command) => {
+    expect(await yoloVerdict(command)).toBe('allow');
+  });
+});
+
+// Ordinary commands with `:`, `,`, `@`, attached options, git options and long lists of paths. Their
+// verdicts were recorded before the spellings above were refused.
+describe('ordinary commands keep their verdict under YOLO', () => {
+  it.each([
+    'git log --oneline -5',
+    'git show HEAD:src/index.ts',
+    'git diff main..dev -- a.ts',
+    'git log --author=ann@example.org',
+    'git checkout -b fix/x',
+    'git --no-pager log',
+    'git show v1.2:README.md',
+    'git rebase origin/main',
+    'git log --format=%h:%s',
+    'git push origin HEAD:main',
+    'npm run test:unit',
+    'npm run build:prod',
+    'npm install @types/node@22',
+    'pnpm --filter @minitui/cli test',
+    'npx tsc -p tsconfig.json',
+    'yarn add react@18.2.0',
+    'docker run -v /data:/data -p 8080:80 nginx:1.25',
+    'docker compose -f docker-compose.yml up',
+    'docker build -t app:latest .',
+    'docker exec web ls /app',
+    'ls -la',
+    'ls -la ~/Videos',
+    'cp -r a b',
+    'mv a.txt b.txt',
+    'tar -czf out.tar.gz src',
+    'tar -xzf a.tgz -C out',
+    'unzip a.zip -d out',
+    'zip -r a.zip src',
+    'grep -rn "key:" src',
+    'grep -nE "a|b" f.txt',
+    "rg -g '!dist' foo",
+    "find . -name '*.ts'",
+    'sed -n 1,20p f.txt',
+    "awk -F: '{print $1}' f.csv",
+    'cut -d, -f1 f.csv',
+    'sort -t, -k2 f.csv',
+    'head -n 5 f',
+    'tail -f app.log',
+    'wc -l f',
+    'ffmpeg -i a.mp4 -c:v copy b.mp4',
+    'ffmpeg -ss 00:01:00 -i a.mp4 -t 5 b.mp4',
+    'ffmpeg -i a.mp4 -vf scale=1280:720 b.mp4',
+    'ffmpeg -i a.mp4 -map 0:v:0 -map 0:a:0 b.mp4',
+    'ffprobe -v error -show_entries stream=codec_name a.mp4',
+    'date +%H:%M:%S',
+    'chmod 644 f',
+    'chown ann:staff f',
+    'du -sh .',
+    'df -h',
+    'ps aux',
+    'kill 123',
+    'echo "a: b, c"',
+    'echo user@example.org',
+    "printf '%s\\n' a:b",
+    'mkdir -p a/b',
+    'touch a',
+    'node -e "1"',
+    'python3 -m http.server 8000',
+    'python3 x.py --opt=a,b,c',
+    'pytest -k "a and b"',
+    'cargo build --release',
+    'go test ./...',
+    'make -j4 all',
+    'gcc -O2 -I./include x.c -o x',
+    'javac -cp lib/a.jar:lib/b.jar X.java',
+    'java -Xmx2g -jar app.jar',
+    'psql -h localhost -p 5432 -U ann db',
+    'sqlite3 a.db ".tables"',
+    "jq '.a.b' f.json",
+    "xmllint --xpath '//a' f.xml",
+    'convert a.png -resize 50% b.png',
+    'diff -u a b',
+    'patch -p1 -i fix.diff',
+    'rsync -av src/ dst/',
+    'cat notes:today.txt',
+    'less README.md',
+    'stat -c %s f',
+    'basename a/b.txt .txt',
+    'code .',
+    'git --no-pager log --oneline -5',
+    'git --no-optional-locks status',
+    'npm run build:credentials',
+    'chown web:credentials x',
+    'rsync -a a:credentials/ b',
+    'java -Dcredentials=x X',
+    'git commit -m "update .env"',
+    'ls ~/.config',
+    'ls -la ~/.config/foo',
+    'cat ~/.local/share/other/x',
+    'ls ~/.local/share/minitui-other',
+    'ls >out 2>&1',
+    'make >/dev/null 2>&1',
+    `java -cp ${Array.from({ length: 66 }, (_, k) => `/opt/lib/a${k}.jar`).join(':')} Main`,
+  ])('allows %s', async (command) => {
+    expect(await yoloVerdict(command)).toBe('allow');
+  });
+  it.each(['TZ=UTC date', 'env FOO=bar ls', 'ls -t *.mp4'])('asks for %s', async (command) => {
+    expect(await yoloVerdict(command)).toBe('ask');
+  });
+});

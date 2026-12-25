@@ -8,28 +8,37 @@ import { defaultResolveExecutable, type ResolveExecutable } from './resolve-exec
 // invocation subverts what the tool's allow rule was granted for, so resolveStatic downgrades that
 // allow to ask.
 
-// git global-option hijack. `-c core.pager=<cmd>` / `-c alias.x=!<cmd>` run arbitrary code;
-// `-C <dir>`/`--git-dir`/`--work-tree` retarget the repo; `--exec-path`/`--config-env`/
-// `--super-prefix` redirect binaries/config.
-const UNSAFE_GIT_LONG_OPTS = [
-  '--exec-path',
-  '--git-dir',
-  '--work-tree',
-  '--namespace',
-  '--config-env',
-  '--super-prefix',
-];
+// The options before the git subcommand that change nothing about what runs or where. Any other one makes
+// the call unsafe: `-c core.pager=<cmd>` and `-c alias.x=!<cmd>` run a program, `-C`, `--git-dir`,
+// `--work-tree` and `--bare` choose the repository, whose config can name one, `--exec-path` chooses the
+// binaries. An option this list does not know may also take the next word as its value
+// (`--shallow-file x -c ...`), so what looks like the subcommand would be that value.
+const HARMLESS_GIT_GLOBAL_OPTS: ReadonlySet<string> = new Set([
+  '--no-pager',
+  '-P',
+  '--version',
+  '-v',
+  '--help',
+  '-h',
+  '--html-path',
+  '--man-path',
+  '--info-path',
+  '--no-replace-objects',
+  '--no-lazy-fetch',
+  '--no-optional-locks',
+  '--no-advice',
+  '--literal-pathspecs',
+  '--glob-pathspecs',
+  '--noglob-pathspecs',
+  '--icase-pathspecs',
+]);
 
 function gitGlobalOptionUnsafe(root: CommandRoot): boolean {
   if (root.name !== 'git') return false;
-  for (const tok of root.argv.slice(1)) {
-    if (!tok.startsWith('-')) return false; // first non-flag token is the subcommand — stop scan
-    // -C / -C<dir>, -c / -c<name=val> (short-with-inline-value), -p / --paginate pager
-    if (tok.startsWith('-C') || tok.startsWith('-c') || tok === '-p' || tok === '--paginate')
-      return true;
-    if (UNSAFE_GIT_LONG_OPTS.some((o) => tok === o || tok.startsWith(`${o}=`))) return true;
-  }
-  return false;
+  const args = root.argv.slice(1);
+  const subcommand = args.findIndex((token) => !token.startsWith('-'));
+  const before = subcommand === -1 ? args : args.slice(0, subcommand);
+  return before.some((token) => !HARMLESS_GIT_GLOBAL_OPTS.has(token));
 }
 
 // Options after the git subcommand that run a program, with the option written as given: a long option

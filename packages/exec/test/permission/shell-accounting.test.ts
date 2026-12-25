@@ -127,8 +127,8 @@ describe('redirect words belong to the command they follow', () => {
   });
 
   it('names the operator text of the first redirect, verbatim, and keeps every destination', () => {
-    expect(parseShellCommand('&>> f').roots).toEqual([
-      { name: '&>>', argv: ['&>>', 'f'], opaque: true },
+    expect(parseShellCommand('>> f').roots).toEqual([
+      { name: '>>', argv: ['>>', 'f'], opaque: true },
     ]);
     expect(parseShellCommand('>| f').roots).toEqual([
       { name: '>|', argv: ['>|', 'f'], opaque: true },
