@@ -15,7 +15,12 @@ const GITS_OWN = /^(Merge |Revert "|fixup! |squash! )/;
 const TRACE = /\b(copilot|claude|gpt|anthropic|generated with|co-authored-by)\b/i;
 const SCOPED_PACKAGE = /@[a-z0-9-]+\/[a-z0-9._-]+/gi;
 
-export function problems(message) {
+// How `git commit -v` ends the message: the diff follows, and git cuts it off after this check has run.
+const SCISSORS = '# ------------------------ >8 ------------------------\n';
+const SCISSORS_NOTE = '# Do not modify or remove the line above.\n';
+
+export function problems(whole) {
+  const [message = ''] = whole.split(SCISSORS + SCISSORS_NOTE);
   const lines = message.split('\n').filter((line) => !line.startsWith('#'));
   const subject = (lines.find((line) => line.trim() !== '') ?? '').trimEnd();
   const out = [];
@@ -42,6 +47,10 @@ const CONTROLS = [
   ['fix: ' + 'x'.repeat(70) + '\n', 1],
   ['feat: add a thing\n\nGenerated with a tool\n', 1],
   ['docs: note what Claude suggested\n', 1],
+  [`feat: add a file\n${SCISSORS}${SCISSORS_NOTE}+const key = anthropic("x");\n`, 0],
+  [`feat: add what Claude suggested\n${SCISSORS}${SCISSORS_NOTE}+const a = 1;\n`, 1],
+  // given with -m, git keeps what stands below the first line alone
+  [`feat: add a file\n${SCISSORS}Generated with a tool\n`, 1],
 ];
 
 let broken = false;

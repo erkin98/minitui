@@ -2,9 +2,11 @@
 '@minitui/exec': minor
 ---
 
-The permission gate gets stricter; nothing that was refused or asked before is allowed now.
+The permission gate gets stricter; nothing that was refused or asked before is allowed now. Two forms that were refused ask instead, because `env` reads the word as an assignment: `env /path/a=b/x` and `env -- A=1 x`.
 
-A command is refused in every mode where the parser reads other words than `/bin/sh` or bash runs: `&>` and `&>>` (write `>file 2>&1`), a file descriptor that is not one digit (`10>file`, or a word such as `-v2` that touches a redirect), `{name}` touching a redirect, a redirect behind an assignment that ends a pipeline, a command between redirects, a word after `>&-`, and braces the grammar joins into one word. In some of these a network command or a delete went past the hard floor.
+A command is refused in every mode where the parser reads other words than `/bin/sh` or bash runs: `&>` and `&>>` (write `>file 2>&1`), a file descriptor that is not one digit (`10>file`, or a word such as `-v2` that touches a redirect), `{name}` touching a redirect, a redirect behind an assignment that ends a pipeline, a command between redirects, a word after `>&-`, braces the grammar joins into one word, a `0` that touches a redirect (`echo x 0>f`), and `NAME+=value` in the place of a command (`time V+=1 x`). In some of these a network command or a delete went past the hard floor.
+
+The command behind `env` and `sudo` is found behind every word with a `=` in it (`env V+=1 curl ...`), and behind `--` and a lone dash. Where the manual of `sudo` does not say how it reads such a word, the command asks.
 
 The hard floor finds a secret place in more spellings: with `//`, `.` and `..` in the path, behind `:`, `,` or `@` (`git show HEAD:.env`, `-v ~/.ssh:/x`), and behind the letters of a short option (`-f.env`). The program's own data folder is found anywhere in a word. A few harmless commands that look like one are refused with them, such as `git show HEAD:.env.example` and `gcc -I.docker x.c`.
 

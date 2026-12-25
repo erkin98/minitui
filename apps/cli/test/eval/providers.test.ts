@@ -167,6 +167,7 @@ describe('live: the key comes from env and nowhere else', () => {
     ['no key', {}],
     ['an unset key', { ANTHROPIC_API_KEY: undefined }],
     ['an empty key', { ANTHROPIC_API_KEY: '' }],
+    ['a key of blanks alone', { ANTHROPIC_API_KEY: ' \r\n' }],
   ])('an environment with %s has no live lane', (_what, env) => {
     expect(anthropicEntry.live(env)).toBeUndefined();
   });
@@ -184,6 +185,12 @@ describe('live: the key comes from env and nowhere else', () => {
     const route = live.route({ model: MODEL, meter: UNMETERED.wrap, diagnostics: noopDiagnostics });
     if (!isSdkLoopRoute(route)) throw new Error('the live route is not an SDK-loop route');
     expect([route.provider.id, route.model.modelId]).toEqual([anthropicEntry.id, MODEL]);
+  });
+
+  it.each(['\n', '\r\n', ' '])('a key that ends with %j is hidden without it', (end) => {
+    const live = anthropicEntry.live({ ANTHROPIC_API_KEY: `${KEY}${end}` });
+    expect(live?.clean.line(`failed for ${KEY}`)).not.toContain(KEY);
+    expect(live && patternsOf(live.redactionPolicy)).toEqual(patternsOf(keyRedactionPolicy(KEY)));
   });
 
   it('the live route hands the real fetch to the trial’s meter', () => {

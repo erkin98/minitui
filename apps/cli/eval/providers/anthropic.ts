@@ -114,7 +114,8 @@ export const anthropicEntry: ProviderEntry = {
   id: 'anthropic',
   keyVariable: KEY_VARIABLE,
   live: (env) => {
-    const key = env[KEY_VARIABLE];
+    // trimmed as the entry of the program does it, so that the key is found wherever it has to be hidden
+    const key = env[KEY_VARIABLE]?.trim();
     return key === undefined || key === ''
       ? undefined
       : keyedAccess<TrialRouteArgs>(key, () => globalThis.fetch);
