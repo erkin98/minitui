@@ -38,7 +38,7 @@ const boot: CliBootApi = {
   openLogFile: () => ({ write: () => {}, close: () => {} }),
   createFileDiagnostics: () => recordingDiagnostics().diagnostics,
   registerTerminalRestore: () => ({
-    restore: () => {},
+    leave: () => Promise.resolve(),
     markAltScreen: () => {},
     onBeforeExit: () => {},
   }),

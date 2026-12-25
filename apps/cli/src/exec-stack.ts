@@ -63,8 +63,47 @@ export interface ExecStack {
   readonly sandboxNotice: string | undefined;
   readonly dispatcher: ActionDispatcher;
   readonly capabilities: CapabilityProvider;
-  /** Aborts every exec the router has in flight. The router holds one signal for the whole run. */
+  /**
+   * Aborts every exec the router has in flight and answers every question with no. The router holds one
+   * signal for the whole run.
+   */
   readonly abort: () => void;
+  /** Settles once every action started so far has ended, with its half-written file removed. */
+  readonly settled: () => Promise<void>;
+}
+
+const CLOSING: Decision = { kind: 'deny', reason: 'minitui is closing' };
+
+/**
+ * The engine, with a no to every question once the run is aborted: to one that is open then, and to one that
+ * comes later, because an action looks at the disk before it asks.
+ */
+function untilAborted(engine: PermissionEngine, signal: AbortSignal): PermissionEngine {
+  const aborted = new Promise<Decision>((resolve) => {
+    signal.addEventListener('abort', () => resolve(CLOSING), { once: true });
+  });
+  return { ...engine, check: (request) => Promise.race([aborted, engine.check(request)]) };
+}
+
+/** Knows which actions of a dispatcher are still running. */
+export function trackRunning(inner: ActionDispatcher): Pick<ExecStack, 'dispatcher' | 'settled'> {
+  const running = new Set<Promise<unknown>>();
+  return {
+    dispatcher: {
+      dispatch: (action, ctx) => {
+        const outcome = inner.dispatch(action, ctx);
+        running.add(outcome);
+        const ended = (): void => {
+          running.delete(outcome);
+        };
+        outcome.then(ended, ended);
+        return outcome;
+      },
+    },
+    settled: async () => {
+      await Promise.allSettled(running);
+    },
+  };
 }
 
 const NOTICE_CAP = 500;
@@ -81,10 +120,11 @@ export async function buildExecStack(args: {
   readonly createSandbox?: (() => Promise<SandboxManagerHandle>) | undefined;
   readonly capabilities?: CapabilityProvider | undefined;
 }): Promise<ExecStack> {
-  const permission = await createPermissionEngine({
-    mode: args.mode,
-    diagnostics: args.diagnostics,
-  });
+  const controller = new AbortController();
+  const permission = untilAborted(
+    await createPermissionEngine({ mode: args.mode, diagnostics: args.diagnostics }),
+    controller.signal,
+  );
   const sandbox = await (args.createSandbox ?? createSandboxManager)();
   const sandboxNotice = sandbox.active
     ? undefined
@@ -93,8 +133,7 @@ export async function buildExecStack(args: {
         { allow: 'none' },
       ).slice(0, NOTICE_CAP);
   const runner = createLocalRunner({ sandbox, checkHardFloor, diagnostics: args.diagnostics });
-  const controller = new AbortController();
-  const dispatcher = createActionRouter({
+  const router = createActionRouter({
     engine: permission,
     execLocal: {
       runner,
@@ -115,7 +154,7 @@ export async function buildExecStack(args: {
     permission,
     sandbox,
     sandboxNotice,
-    dispatcher,
+    ...trackRunning(router),
     capabilities: args.capabilities ?? createCapabilityProvider(),
     abort: () => controller.abort(),
   };

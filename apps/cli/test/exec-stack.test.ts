@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ActionOutcome, DispatchContext } from '@minitui/renderer-core';
 import type { Decision, PermissionRequest } from '@minitui/types';
-import { buildExecStack, makeCheckPathDecision } from '../src/exec-stack.js';
+import { buildExecStack, makeCheckPathDecision, trackRunning } from '../src/exec-stack.js';
 import { videoMergeCatalog } from '@minitui/catalog';
 import { OUTPUT, fakeSandbox, recordingDiagnostics } from './support/fakes.js';
 
@@ -133,15 +134,89 @@ describe('ExecStack.abort', () => {
     });
   }
 
-  it('makes the router refuse later work as cancelled', async () => {
+  it('makes the router refuse later work', async () => {
     expect(await dispatchMerge(true)).toMatchObject({
-      status: 'failed',
-      fault: { stderrExcerpt: 'cancelled before start' },
+      status: 'denied',
+      reason: 'minitui is closing',
     });
+  });
+
+  it('answers a question that is open with no', async () => {
+    const sandbox = fakeSandbox(true);
+    const { diagnostics } = recordingDiagnostics();
+    const stack = await buildExecStack({
+      mode: 'default',
+      diagnostics,
+      onExecEvent: () => {},
+      createSandbox: () => Promise.resolve(sandbox.handle),
+    });
+    const asked = stack.permission.check({
+      id: 'open',
+      descriptor: { danger: false, resourceTemplate: 'ls', summaryTemplate: 'ls' },
+      resolvedCommand: 'ls',
+      resolvedPaths: [],
+    });
+    const { value } = await stack.permission.requests[Symbol.asyncIterator]().next();
+    expect(value).toMatchObject({ id: 'open' });
+    stack.abort();
+    expect(await asked).toEqual({ kind: 'deny', reason: 'minitui is closing' });
   });
 
   it('the same call is not cancelled without the abort: the row above can fail', async () => {
     const outcome = await dispatchMerge(false);
-    expect(JSON.stringify(outcome)).not.toContain('cancelled before start');
+    expect(JSON.stringify(outcome)).not.toContain('minitui is closing');
+  });
+});
+
+describe('trackRunning', () => {
+  const ctx: DispatchContext = {
+    actionName: 'merge',
+    actionKind: 'exec-local',
+    resolvedParams: {},
+    stateSnapshot: {},
+    elementKey: 'go',
+  };
+  const outcome: ActionOutcome = { status: 'denied', reason: 'x' };
+
+  // A dispatcher whose actions end when the row says so.
+  function byHand() {
+    const ends: Array<{ ok: () => void; fail: () => void }> = [];
+    const tracked = trackRunning({
+      dispatch: () =>
+        new Promise((resolve, reject) => {
+          ends.push({ ok: () => resolve(outcome), fail: () => reject(new Error('failed')) });
+        }),
+    });
+    let settled = false;
+    const wait = async (): Promise<void> => {
+      await tracked.settled();
+      settled = true;
+    };
+    return { ...tracked, ends, wait, settled: () => settled };
+  }
+  const turn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('settles at once when nothing runs, and when what ran has ended', async () => {
+    const run = byHand();
+    await run.wait();
+    const one = run.dispatcher.dispatch('merge', ctx);
+    run.ends[0]?.ok();
+    expect(await one).toBe(outcome);
+    await run.wait();
+  });
+
+  it('settles when the last of two actions has ended, also when one fails', async () => {
+    const run = byHand();
+    const first = run.dispatcher.dispatch('merge', ctx).catch(() => 'failed');
+    const second = run.dispatcher.dispatch('merge', ctx);
+    const waited = run.wait();
+    run.ends[0]?.fail();
+    expect(await first).toBe('failed');
+    await turn();
+    expect(run.settled()).toBe(false);
+    run.ends[1]?.ok();
+    await second;
+    await waited;
+    expect(run.settled()).toBe(true);
   });
 });

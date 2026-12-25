@@ -141,14 +141,9 @@ export function makeOffCatalogFallback(): React.ComponentType<{ element: { type:
   };
 }
 
-// The clear-terminal sequence: erase the screen and the scrollback, cursor home.
-const CLEAR_TERMINAL =
-  String.fromCharCode(27) +
-  '[2J' +
-  String.fromCharCode(27) +
-  '[3J' +
-  String.fromCharCode(27) +
-  '[H';
+// Erases the window and puts the cursor home. What has scrolled out of the window is the person's own
+// history and stays.
+const CLEAR_SCREEN = String.fromCharCode(27) + '[2J' + String.fromCharCode(27) + '[H';
 
 // DEC-2026 synchronized output (tear-free streaming frames). ink 6.8.0 brackets its own
 // throttled TTY frame writes in these escapes, but skips the bracketing whenever it detects a
@@ -398,7 +393,7 @@ export function mountInk(args: MountInkArgs): InkMountHandle {
   // otherwise stay on the screen above the box.
   const clearScreenForRequest = (): void => {
     if (rawStdout.isTTY !== true || args.io?.debug === true) return;
-    stdout.write(CLEAR_TERMINAL);
+    stdout.write(CLEAR_SCREEN);
     mounted.instance?.clear();
   };
 
