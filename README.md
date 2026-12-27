@@ -9,7 +9,7 @@ A terminal agent that builds small apps on demand and runs them behind a permiss
 
 You say what you want: _merge these two videos_, _join intro.mp4, talk.mp4 and outro.mp4 into day.mp4_. minitui does not paste a wall of shell at you, and today it does not run code a model wrote. It assembles a small interactive form from a fixed, trusted catalog of components, draws it in your terminal, and runs the commands behind it only after the host has parsed them, checked them against a deny-first permission engine, and wrapped them in a sandbox.
 
-Where it is going: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The engine is built and tested, and so are the part that asks the model for the program and the one that keeps an app and its versions on your disk. The rest is not, and no screen uses any of them yet. The catalog below is what ships today.
+Where it is going: the model writes the whole small app as a program, and minitui runs it only inside a closed JavaScript engine that can draw, ask minitui to read the folder you picked, and read the clock, and nothing else. No files, no network, no other programs. The engine is built and tested, and so are the part that asks the model for the program, the one that keeps an app and its versions on your disk, and the check of the folder an app is given. The rest is not, and no screen uses any of them yet. The catalog below is what ships today.
 
 > **Pre-release.** The packages and the `minitui` command are built and tested, and a full session has been run by hand on Linux. Intent routing, opening a kept app and apps beyond the video merge (renaming files by date, for one) are not built. Nothing is published, so the only way to run it is from source. See [Status](#status).
 
@@ -34,6 +34,7 @@ Where it is going: the model writes the whole small app as a program, and minitu
 |-|-|
 | Today the model cannot introduce code, only catalog elements and actions. | `catalog` allowlist, plus the structural and semantic checks in `spec`. |
 | Built, not used by the product yet: a model-written app runs only inside a closed engine (WebAssembly) that can call drawing, a question to minitui (the only way to read the picked folder) and the clock. An app that uses too much time or output is ended, and its memory is capped. | `exec` closed engine, with a hostile app, a broken engine and 29 ways to use up time and memory as its tests. |
+| Built, not used by the product yet: an app is not given your home folder itself, `~/.config`, `/proc` or a folder for keys, and in a folder it is given it does not see files that are known by name to hold secrets, such as `.env` or `id_rsa`. The names are a list: a secret in a file of another name is seen. | `exec`, where the folder is opened, so no start of an app goes around it. |
 | The host, not the model, parses every shell command. Anything the parser does not model is denied. | `exec`: tree-sitter-bash with a positive allowlist of syntax node kinds. |
 | Decisions are deny-first, and a hard floor cannot be overridden, even in the most permissive approval mode: network-fetch tools, `rm` of `$HOME` or `/`, and reads of secret files. | `exec` permission engine. |
 | The consent box shows host-resolved values, never agent-written text, and a request that cannot be shown whole or holds invisible characters is denied. The text shown and the command spawned are read from the same resolved slots. | `exec` canonical-request check, `renderer-ink` overlay. |
@@ -66,7 +67,7 @@ Two ways of letting a model touch your machine, and both are bad:
 
 minitui takes a third route. In the code that ships today the model never emits code. It emits a _declarative spec_ that can only name components and actions from a frozen catalog. The model proposes, and the host decides: the host builds the command, parses it, shows you what it does with which files (never the model's description of it), and enforces the policy.
 
-The route its owner has decided, of which the engine, the part that asks the model for a program and the one that keeps apps are built, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
+The route its owner has decided, of which the engine, the part that asks the model for a program, the one that keeps apps and the check of the folder are built, keeps the host in charge another way: the model writes the app, and the app runs only inside a closed engine that can draw, ask the host to read the picked folder, and read the clock. A program shut in that engine cannot reach files, the network or other programs, so what it can do is bounded by the engine, not by what the model wrote.
 
 ### What a run looks like
 
