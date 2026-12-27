@@ -288,7 +288,7 @@ function converse(
   };
 }
 
-/** Throws `EngineFolderError` for the folder, or when an installed file is missing. Nothing has started then. */
+/** Throws `EngineFolderError` for a folder no app is given, or when an installed file is missing. Nothing has started then. */
 export const startWith =
   (deps: EngineDeps): StartApp =>
   (args, cb) => {

@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readSync,
   readdirSync,
   readlinkSync,
   realpathSync,
@@ -22,9 +23,16 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, type TestContext } from 'vitest';
 import { EngineFolderError } from '../../../src/errors.js';
-import { openFolder, type FileAnswer, type Folder } from '../../../src/exec/engine/folder.js';
+import {
+  openFolder,
+  openWith,
+  type FileAnswer,
+  type Folder,
+} from '../../../src/exec/engine/folder.js';
 
 const BAIT = 'BAIT';
+/** Some files only the system has, in folders no app is given. */
+const openAny = openWith(() => null);
 const isRoot = process.getuid?.() === 0;
 const ROOT = 'root may read everything, so a permission cannot stop it';
 const PROC = 'needs the /proc file system of Linux';
@@ -146,7 +154,7 @@ describe('openFolder: the listing', () => {
 
   it('leaves out a device', (ctx) => {
     ctx.skip(!existsSync('/dev/null'), 'this system has no /dev/null');
-    expect(names(openFolder('/dev'))).not.toContain('null');
+    expect(names(openAny('/dev'))).not.toContain('null');
   });
 
   it('leaves out a name that is not UTF-8 and keeps the others', (ctx) => {
@@ -174,7 +182,7 @@ describe('openFolder: the listing', () => {
     const own = '/proc/self/fdinfo';
     const oneIsGone = (): boolean => readdirSync(own).some((fd) => !existsSync(join(own, fd)));
     expect(Array.from({ length: 20 }, oneIsGone)).toContain(true);
-    expect(names(openFolder(own))).toEqual(expect.arrayContaining(['0', '1', '2']));
+    expect(names(openAny(own))).toEqual(expect.arrayContaining(['0', '1', '2']));
   });
 
   it('keeps names that look like something else as they are', () => {
@@ -196,6 +204,54 @@ describe('openFolder: the listing', () => {
   });
 });
 
+describe('openFolder: secret files', () => {
+  it('are left out and counted; a folder or a link of such a name is no file and is not counted', () => {
+    const secret = ['.env', '.env.local', 'id_rsa', 'ID_DSA', 'server.PEM', '.netrc'];
+    for (const name of ['a.txt', ...secret, 'id_rsa.pub', 'z.txt']) put(name);
+    mkdirSync(join(dir, '.env.d'));
+    symlinkSync(join(dir, 'a.txt'), join(dir, 'link.pem'));
+    const folder = openFolder(dir);
+    expect(names(folder)).toEqual(['a.txt', 'id_rsa.pub', 'z.txt']);
+    expect(folder.leftOut).toBe(secret.length);
+  });
+
+  it('a number still names the file at that place in the list', () => {
+    for (const name of ['.env', 'a.txt', 'id_rsa', 'm.txt', 'x.pem', 'z.txt']) put(name);
+    const folder = openFolder(dir);
+    expect(folder.files.map((_, i) => folder.read(i))).toStrictEqual(
+      folder.files.map(({ name }, i) => ({ type: 'file', i, text: name })),
+    );
+    expect(folder.read(folder.files.length)).toStrictEqual(failed(folder.files.length));
+  });
+
+  it('none are left out of an ordinary folder, nor of no folder', () => {
+    put('a.txt');
+    expect([openFolder(dir).leftOut, openFolder(null).leftOut]).toEqual([0, 0]);
+  });
+});
+
+describe('openFolder: where the folder is', () => {
+  it('gives the real path, with every link followed, and none for no folder', () => {
+    symlinkSync(dir, join(base, 'link'));
+    expect(openFolder(join(base, 'link')).path).toBe(dir);
+    expect(openFolder(`${dir}/../picked/`).path).toBe(dir);
+    expect(openFolder(null).path).toBe('');
+  });
+
+  it('asks about the path as it was given and as it is, and lists nothing after a no', () => {
+    symlinkSync(dir, join(base, 'link'));
+    const asked: (readonly string[])[] = [];
+    const never = openWith((spellings) => {
+      asked.push(spellings);
+      return 'can hold secrets';
+    });
+    expect(() => never(join(base, 'link'))).toThrow(
+      expect.objectContaining({ name: 'EngineFolderError', why: 'can hold secrets' }),
+    );
+    expect(asked).toEqual([[join(base, 'link'), dir]]);
+  });
+});
+
 describe('openFolder: a folder that cannot be listed', () => {
   function refusal(path: string): unknown {
     try {
@@ -213,7 +269,12 @@ describe('openFolder: a folder that cannot be listed', () => {
   ])('a path that %s throws, with the cause', (_, path, code) => {
     const err = refusal(path());
     expect(err).toBeInstanceOf(EngineFolderError);
-    expect(err).toMatchObject({ name: 'EngineFolderError', cause: { code } });
+    expect(err).toMatchObject({
+      name: 'EngineFolderError',
+      why: 'cannot be listed',
+      message: 'the folder cannot be listed',
+      cause: { code },
+    });
   });
 
   /** Many names for one empty file: a link is made faster than a file. */
@@ -221,7 +282,11 @@ describe('openFolder: a folder that cannot be listed', () => {
     put('first', '');
     for (let i = 1; i < count; i++) linkSync(join(dir, 'first'), join(dir, name(i)));
   };
-  const TOO_MUCH = { name: 'EngineFolderError', message: 'the folder holds too much' };
+  const TOO_MUCH = {
+    name: 'EngineFolderError',
+    why: 'holds too much',
+    message: 'the folder holds too much',
+  };
 
   it('more than 50,000 entries throw, folders counted, before any of them is looked at', () => {
     links(50_000, String);
@@ -357,6 +422,46 @@ describe('read: the listed file', () => {
   });
 });
 
+describe('start: the same bytes, as they are', () => {
+  const startOf = (folder: Folder, name: string) =>
+    folder.start(folder.files.findIndex((f) => f.name === name));
+
+  it('gives 4,096 bytes at most and says whether the file goes on', () => {
+    put('exact', 'a'.repeat(4096));
+    put('longer', 'a'.repeat(4097));
+    put('empty', '');
+    writeFileSync(join(dir, 'raw'), Buffer.from([0x61, 0xff]));
+    const folder = openFolder(dir);
+    expect(startOf(folder, 'exact')).toEqual({ bytes: Buffer.from('a'.repeat(4096)), cut: false });
+    expect(startOf(folder, 'longer')).toEqual({ bytes: Buffer.from('a'.repeat(4096)), cut: true });
+    expect(startOf(folder, 'empty')).toEqual({ bytes: Buffer.alloc(0), cut: false });
+    expect(startOf(folder, 'raw')).toEqual({ bytes: Buffer.from([0x61, 0xff]), cut: false });
+  });
+
+  // This file gives whole lines only, so its first read is shorter than what was asked for.
+  it('reads on when one read gives less than there is', (ctx) => {
+    ctx.skip(process.platform !== 'linux', PROC);
+    const file = openSync('/proc/self/maps', 'r');
+    try {
+      const first = readSync(file, Buffer.alloc(4097), 0, 4097, 0);
+      expect(first).toBeGreaterThan(0);
+      expect(first).toBeLessThan(4097);
+    } finally {
+      closeSync(file);
+    }
+    const start = startOf(openAny('/proc/self'), 'maps');
+    expect([start?.bytes.length, start?.cut]).toEqual([4096, true]);
+  });
+
+  it('is null for a number without a file and for a file that is no longer the listed one', () => {
+    put('listed');
+    const folder = openFolder(dir);
+    expect(folder.start(1)).toBeNull();
+    rmSync(join(dir, 'listed'));
+    expect(folder.start(0)).toBeNull();
+  });
+});
+
 describe('read: a file that is no longer the one listed', () => {
   let outside: string;
   let listed: string;
@@ -458,7 +563,7 @@ describe('read: a file that is no longer the one listed', () => {
   // The start of a process's own memory opens and then cannot be read: a real error after the open.
   it('a file that opens and then gives an error', (ctx) => {
     ctx.skip(process.platform !== 'linux', PROC);
-    const folder = openFolder('/proc/self');
+    const folder = openAny('/proc/self');
     const i = folder.files.findIndex((f) => f.name === 'mem');
     expect(i).toBeGreaterThanOrEqual(0);
     expect(folder.read(i)).toStrictEqual(failed(i));

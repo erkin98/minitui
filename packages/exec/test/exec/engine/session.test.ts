@@ -133,6 +133,24 @@ describe('a good app', () => {
     expect(run.frames.map((frame) => frame.text)).toEqual(['listed 50000', 'sorted 50000']);
   });
 
+  it('neither sees a secret file in the folder nor gets it by a number', async ({ bench }) => {
+    const folder = picked(bench, { '.env': 'KEY=1', 'a.txt': 'text of a', id_rsa: 'KEY=2' });
+    const run = bench.open({
+      folder,
+      code: `on(e => {
+        if (e.type === 'folder') draw(e.files.map(f => f.name).join());
+        if (e.type === 'tick') for (let i = 0; i < 3; i++) ask(JSON.stringify({ op: 'read', i }));
+        if (e.type === 'file') draw(e.i + ' ' + e.text);
+      });`,
+    });
+    run.session.list();
+    run.session.send(TICK);
+    await until('a file', () => tagsOf(run).includes('file'));
+    run.session.send(key(1)); // answered after every file that was asked for
+    await until('the key', () => tagsOf(run).includes(1));
+    expect(run.frames.map((frame) => frame.text)).toEqual(['a.txt', '0 text of a']);
+  });
+
   it('gets an empty list when no folder was picked', async ({ bench }) => {
     const run = bench.open({ code: `on(e => draw(JSON.stringify(e)));` });
     run.session.list();
@@ -302,6 +320,16 @@ describe('a start that fails', () => {
     expect(bench.spawned).toEqual([]);
     expect(bench.folders()).toEqual([]);
     expect(process.listenerCount('exit')).toBe(before);
+  });
+
+  it('throws for a folder no app may be given, before anything is started', ({ bench }) => {
+    const folder = join(bench.tmp, '.ssh');
+    mkdirSync(folder);
+    expect(() => bench.open({ folder })).toThrow(
+      expect.objectContaining({ name: 'EngineFolderError', why: 'can hold secrets' }),
+    );
+    expect(bench.spawned).toEqual([]);
+    expect(bench.folders()).toEqual([]);
   });
 
   it('throws for a folder that holds too much, before anything is started', ({ bench }) => {

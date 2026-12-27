@@ -67,9 +67,13 @@ export function isSecretFileName(component: string): boolean {
   }
 }
 
-// Denied for read inside the sandbox but deliberately not floored: the floor has no broad directory
-// pattern, so `ls ~/.config` stays an ordinary command.
+// Denied for read inside the sandbox, and to an app as its folder, but deliberately not floored: the floor
+// has no broad directory pattern, so `ls ~/.config` stays an ordinary command.
 export const SANDBOX_ONLY_READ_DENY: readonly string[] = ['.config'];
+
+// What the system says of running programs, their environment included. Denied to an app as its folder; a
+// command may read it.
+export const SYSTEM_SECRET_DIRS: readonly string[] = ['/proc'];
 
 // Where the program keeps its own state: `$XDG_DATA_HOME/minitui` when that variable is an absolute
 // path, `<home>/.local/share/minitui` otherwise. A relative or empty value is ignored.

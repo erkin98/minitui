@@ -25,7 +25,20 @@ export class FfmpegSpecError extends MinituiError {
 }
 
 // Closed engine error types.
-/** The picked folder could not be listed, or holds more than an app can take; thrown before any process starts. */
+/** Why an app is not given a folder. The same in every mode. */
+export type FolderRefusal =
+  | 'cannot be listed'
+  | 'holds too much'
+  | 'can hold secrets'
+  | 'is too wide';
+
+/** An app is not given the picked folder; thrown before any process starts. */
 export class EngineFolderError extends MinituiError {
   override readonly name = 'EngineFolderError';
+  constructor(
+    readonly why: FolderRefusal,
+    options?: ErrorOptions,
+  ) {
+    super(`the folder ${why}`, options);
+  }
 }

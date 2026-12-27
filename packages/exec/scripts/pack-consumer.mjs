@@ -150,9 +150,10 @@ try {
       files: ['probe.ts'],
     }),
   );
-  // The probe names every public export (sixteen values, twenty-two types), so a dropped re-export reds
+  // The probe names every public export (eighteen values, twenty-four types), so a dropped re-export reds
   // TS2305 on the SHIPPED artifact.
   const PUBLIC_VALUES = [
+    'EngineFolderError',
     'SandboxUnavailableError',
     'buildFfmpegRun',
     'buildPermissionRequest',
@@ -165,6 +166,7 @@ try {
     'createSandboxManager',
     'ensureParserReady',
     'makeFfmpegProgressParser',
+    'openFolder',
     'parseFfmpegProgress',
     'parseShellCommand',
     'sanitizeUntrusted',
@@ -180,6 +182,8 @@ try {
     'EngineSession',
     'EngineTag',
     'ExecLocalDeps',
+    'Folder',
+    'FolderRefusal',
     'LocalRunner',
     'MergeSpec',
     'PathRule',
