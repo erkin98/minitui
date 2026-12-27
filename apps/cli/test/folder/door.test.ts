@@ -178,9 +178,12 @@ describe('firstLines: a file that goes on behind the first 4,096 bytes', () => {
     expect(text).not.toContain('ghp_');
   });
 
+  // The end of the block is never read, so what hides it is the pattern for a key block without an end.
   it('a private key that goes on behind the end is not there', () => {
-    const lines = Array.from({ length: 200 }, (_, i) => `MIIEpAIBAAKCAQEA${String(i)}`).join('\n');
-    const text = linesOf(`name\n-----BEGIN RSA PRIVATE KEY-----\n${lines}`);
+    const lines = Array.from({ length: 300 }, (_, i) => `MIIEpAIBAAKCAQEA${String(i)}`).join('\n');
+    const file = `name\n-----BEGIN RSA PRIVATE KEY-----\n${lines}\n-----END RSA PRIVATE KEY-----\n`;
+    expect(file.indexOf('-----END')).toBeGreaterThan(4096);
+    const text = linesOf(file);
     expect(text).toContain('name');
     expect(text).not.toContain('MIIE');
   });
