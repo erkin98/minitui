@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hasBraceExpansion } from '../../src/permission/shell/operands.js';
 import { ensureParserReady } from '../../src/permission/shell/parser.js';
 import { parseShellCommand } from '../../src/permission/shell/roots.js';
 import { ARG_RUNNERS } from '../../src/permission/shell/wrappers.js';
@@ -195,6 +196,34 @@ describe.skipIf(process.platform === 'win32')('the parser against the real shell
   });
 });
 
+// Every short text of these pieces, so that no form of a list is missing because nobody thought of it.
+function allTexts(pieces: readonly string[], most: number): string[] {
+  const all: string[] = [];
+  let level = [''];
+  for (let length = 1; length <= most; length++) {
+    level = level.flatMap((text) => pieces.map((piece) => text + piece));
+    all.push(...level);
+  }
+  return all;
+}
+
+describe.skipIf(spawnSync('bash', ['-c', ':']).status !== 0)('the brace check against bash', () => {
+  it.each([
+    [['{', '}', ',', 'a'], 6],
+    [['{', '}', ',', '..', '1'], 5],
+  ])('misses no list bash makes of %j, up to %i of them', (pieces, most) => {
+    const texts = allTexts(pieces, most);
+    const script =
+      'while IFS= read -r t; do eval "set -- x$t"; [ "$#" = 1 ] && [ "$1" = "x$t" ]; echo $?; done';
+    const run = spawnSync('bash', ['-c', script], { input: `${texts.join('\n')}\n` });
+    const changed = run.stdout.toString().trim().split('\n');
+    expect(changed).toHaveLength(texts.length);
+    const lists = texts.filter((_, at) => changed[at] === '1');
+    expect(lists.length).toBeGreaterThan(100);
+    expect(lists.filter((text) => !hasBraceExpansion(`x${text}`))).toEqual([]);
+  });
+});
+
 // The same question with wrappers in front of the command. The commands above are functions, which a wrapper
 // that is a program cannot see, so here the command is a script that writes down the number of its line.
 // A name no system has: after `env -i` a shell looks in its own default folders (`script` is a program there).
@@ -326,4 +355,33 @@ describe.skipIf(process.platform === 'win32')('the peel against the real shells'
     },
     90_000,
   );
+
+  // Runs each line in bash and gives the numbers the script wrote down.
+  function numbersRun(some: readonly string[]): string[] {
+    writeFileSync(join(folder, 'log'), '');
+    for (const line of some) {
+      const run = spawnSync('bash', ['-c', line], {
+        cwd: join(folder, 'cwd'),
+        stdio: 'ignore',
+        timeout: 10_000,
+        env: { PATH: `${join(folder, 'bin')}:/usr/bin:/bin`, HOME: folder },
+      });
+      if (run.error !== undefined) throw run.error;
+    }
+    return readFileSync(join(folder, 'log'), 'utf8').split('\n').filter(Boolean);
+  }
+
+  it('a program that only the expansion of a word shows is refused, and does run', () => {
+    const script = join(folder, 'bin', PROBE);
+    const some = [
+      `{${PROBE},{}} 1`,
+      `nice {${script},{}} 2`,
+      `nice ${PROBE}\${IFS}3`,
+      `P='${PROBE} 4 '; nice $P/env ls`,
+      `env -u 1#\${IFS}${PROBE} 5`,
+    ];
+    // a list or a value puts more words behind the number, or joins one to it
+    expect(numbersRun(some).map((at) => at.slice(0, 1))).toEqual(['{', '{', '3', '4', '5']);
+    expect(some.filter((line) => !parseShellCommand(line).parseError)).toEqual([]);
+  });
 });

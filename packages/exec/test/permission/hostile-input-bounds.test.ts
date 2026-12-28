@@ -182,7 +182,8 @@ describe('the brace-expansion test is linear in a run of commas', () => {
   });
 });
 
-describe('the brace-expansion scan agrees with the form it replaced', () => {
+// What bash makes of every short text is in `shell-against-real.test.ts`; `{a,{b}` is a false alarm, which is allowed.
+describe('the brace-expansion scan reads', () => {
   it.each([
     ['{a,b}', true],
     ['{1..3}', true],
@@ -193,11 +194,15 @@ describe('the brace-expansion scan agrees with the form it replaced', () => {
     ['{a}', false],
     ['{a,b', false],
     ['a,b}', false],
-    ['{a,{b}', false],
+    ['{a,{b}', true],
+    ['{a,{}}', true],
+    ['{{},a}', true],
+    ['{},}', true],
+    ['{1}..{0}', false],
     ['{.}', false],
     ['{a.b}', false],
     ['', false],
-  ] as const)('reads %j as %s', (text, expected) => {
+  ] as const)('%j as %s', (text, expected) => {
     expect(hasBraceExpansion(text)).toBe(expected);
   });
 });

@@ -10,18 +10,18 @@ const EXPANSION_KINDS: ReadonlySet<string> = new Set(['simple_expansion', 'expan
 const EXACT_HOME = /^(\$HOME|\$\{HOME\})$/;
 const GLOB_CHAR = /[*?[]/;
 // A brace expansion: a comma list or a range between braces (`{a,b}`, `{1..3}`); a lone `{}` is literal.
-// One pass: the text between a `{` and the next brace is checked once, and only when that brace closes it,
-// so the work is linear in a run of commas where a regular expression with two open-ended runs is not.
+// A comma counts between the first `{` and the last `}`, because bash takes `{a,{}}` and even `{},}` for lists;
+// a range counts inside one pair, so `HEAD@{1}..HEAD@{0}` is none. One pass each, linear in a run of commas.
 export function hasBraceExpansion(text: string): boolean {
+  const first = text.indexOf('{');
+  const last = text.lastIndexOf('}');
+  if (first === -1 || last < first) return false;
+  if (text.slice(first, last).includes(',')) return true;
   let open = -1;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '{') open = i;
-    else if (ch === '}') {
-      if (open !== -1) {
-        const body = text.slice(open + 1, i);
-        if (body.includes(',') || body.includes('..')) return true;
-      }
+  for (let i = first; i <= last; i++) {
+    if (text[i] === '{') open = i;
+    else if (text[i] === '}') {
+      if (open !== -1 && text.slice(open, i).includes('..')) return true;
       open = -1;
     }
   }
@@ -33,13 +33,13 @@ const kidsOf = (node: SyntaxNode): SyntaxNode[] =>
 
 const withoutEscapes = (text: string): string => text.replace(/\\./g, '');
 
-// The text of a concatenation as the shell would see its braces: quoted pieces collapse to a
-// placeholder, because a quoted comma or brace does not expand.
+const QUOTED_OR_EXPANSION: ReadonlySet<string> = new Set(['string', 'raw_string', 'expansion']);
+
+// The text of a concatenation as the shell would see its braces: quoted pieces and `${...}` collapse to a
+// placeholder, because a comma or brace of theirs makes no list.
 function braceSkeleton(node: SyntaxNode): string {
   return kidsOf(node)
-    .map((kid) =>
-      kid.type === 'string' || kid.type === 'raw_string' ? 'Q' : withoutEscapes(kid.text),
-    )
+    .map((kid) => (QUOTED_OR_EXPANSION.has(kid.type) ? 'Q' : withoutEscapes(kid.text)))
     .join('');
 }
 

@@ -9,6 +9,7 @@ import {
   hasUnquotedGlobOrBrace,
   isRelativeDotDot,
   isUnresolved,
+  textIsUnresolved,
 } from './operands.js';
 import { currentHost, foldsCase, type ParseHost } from './host.js';
 
@@ -103,6 +104,7 @@ function redirectOf(node: SyntaxNode): Redirect {
 //  - A command between redirects, two before it and one after (`>f 2>&1 curl x >g`), or the one word after
 //    `>&-` (`env >&- reboot`): the grammar takes the words for files.
 //  - A word that holds a blank: the grammar joins braces that stand side by side (`} {`).
+//  - A number that holds an expansion: `1#${HOME}` is one word, but `1# ${HOME}` is two in a shell and one here.
 // Shown by putting made-up lines to both shells: `test/permission/shell-against-real.test.ts`.
 function isMisread(node: SyntaxNode, source: string): boolean {
   switch (node.type) {
@@ -122,6 +124,8 @@ function isMisread(node: SyntaxNode, source: string): boolean {
       if (body !== null) return endsInAssignment(body);
       return namedKids(node).some((kid) => redirectOf(kid).destinations.length > 1);
     }
+    case 'number':
+      return node.namedChildCount > 0;
     case 'word':
       return /[ \t]/.test(node.text.replace(/\\./g, ''));
     default:
@@ -531,6 +535,12 @@ function rootsOf(
     setsRoot,
     opaque: peelOpaque,
   } = unwrapArgv(words, fold);
+  // The tree check above saw the first word alone. Behind a runner every program is judged with its whole path:
+  // the peel took only what follows the last slash (`nice {/usr/bin/curl,{}} x`, `nice $X/env ls`).
+  const behind = [...peeled.map((wrapper) => wrapper.full), argv].slice(1).map((w) => w[0] ?? '');
+  if (behind.some((program) => textIsUnresolved(program) || hasGlobOrBrace(program))) {
+    return undefined;
+  }
   if (name.includes('$') || hasGlobOrBrace(name) || isNonCommandName(name)) return undefined;
   const extras = [...raw.targets, ...assignmentValues(raw)];
   if ([...words, ...extras].some(hasLineBreak)) return undefined;

@@ -233,3 +233,51 @@ describe('env and sudo: a word with = in it is not the command', () => {
     expect(await verdictOf(command, 'yolo')).toBe('allow');
   });
 });
+
+// What the shell makes of a word can be a program or a home the text does not show.
+describe('a word whose expansion hides the program or the target', () => {
+  it.each([
+    // braces with braces in them: a list in bash
+    `c{url,{}} ${URL}`,
+    `env c{url,{}} ${URL}`,
+    `nice {curl,{}} ${URL}`,
+    'r{m,{}} -rf ~',
+    'rm -rf /{home,{}}',
+    // the grammar reads a number, with the expansion inside it
+    'rm -rf 1# ${HOME}',
+    'sudo rm -rf 1# ${HOME}',
+    'rm -rf 16#${HOME}',
+    `env -u 1#\${IFS}curl ${URL}`,
+    // behind a runner, the path in front of the last slash
+    `nice {/usr/bin/curl,{}} ${URL}`,
+    'nice {/bin/rm,-rf} ~',
+    `nice curl\${IFS}${URL}`,
+    'nice $X/ls',
+    'nice $X/env ls',
+    'env nice $X/env nice ls',
+    "nice '/opt/[x]/tool' a",
+  ])('%s is refused in both modes', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+    expect(await verdictOf(command, 'default')).toBe('deny');
+  });
+
+  it('a file name with such braces asks', async () => {
+    expect(await verdictOf('cat ~/.ss{h,{}}/id_rs{a,{}}', 'yolo')).toBe('ask');
+  });
+
+  it.each([
+    'git diff HEAD@{1}..HEAD@{0}',
+    'git show stash@{0}',
+    'find . -exec ls {} \\;',
+    `echo '{"a":1,"b":{}}'`,
+    "docker ps --format '{{.ID}},{{.Names}}'",
+    'docker run --mount type=bind,source=${HOME}/a,target=${HOME}/b img',
+    'echo 1#a 16#ff',
+    'git log -n 1 # x',
+    'nice $HOME/bin/tool',
+    'nice $HOME/bin/env ls',
+    "'/opt/[x]/tool' a",
+  ])('%s is an ordinary line', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('allow');
+  });
+});
