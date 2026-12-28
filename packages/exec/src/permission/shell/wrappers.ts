@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { foldCase } from './host.js';
+import { textIsUnresolved } from './operands.js';
 
 // Opaque shell-spawners: the real payload is a quoted string the AST cannot see.
 // We gate the SPAWNER itself and force ask — we never strip-and-trust the inner string.
@@ -272,20 +273,29 @@ const OPTIONS: Readonly<Record<string, OptionTable>> = {
 // host-affecting `docker run -v /:/host …` is a mount escape beyond argv parsing.
 const LEADING_POSITIONALS: Record<string, number> = { timeout: 1, chroot: 1 };
 
+const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// Whether the shell can make several words of one that holds a `=`, the command among them: `env $V=1`,
+// `env {A=1,curl} x`, `env a-b=$V`. It can in `env PATH=$PATH:/x ls` too; that is too common, and it asks.
+const canSplit = (name: string, word: string, optionsOver: boolean): boolean =>
+  /[*?[]/.test(name) || ((optionsOver || !PLAIN_NAME.test(name)) && textIsUnresolved(word));
+
 // Whether a runner takes a word before the inner command for an assignment. `env` takes every word that
 // holds a `=`, whatever stands before the `=`, and behind `--` also one that begins with a dash. `sudo` takes
 // them among its options only. What it does with one that begins with `/`, or behind `--`, is not in its
-// manual: unclear, so the word may be the command and every later word is judged as one too.
+// manual: unclear, so the word may be the command and every later word is judged as one too. A word the shell
+// can split is unclear as well, and as a program behind a runner it is refused (`rootsOf` in roots.ts).
 function readAssignment(
   runner: string,
   word: string,
   optionsOver: boolean,
 ): 'yes' | 'no' | 'unclear' {
-  if (!word.includes('=')) return 'no';
-  if (runner === 'env') return optionsOver || !word.startsWith('-') ? 'yes' : 'no';
-  if (runner !== 'sudo') return 'no';
-  if (optionsOver || word.startsWith('/')) return 'unclear';
-  return word.startsWith('-') ? 'no' : 'yes';
+  const at = word.indexOf('=');
+  if (at === -1 || (runner !== 'env' && runner !== 'sudo')) return 'no';
+  if (word.startsWith('-') && !optionsOver) return 'no';
+  if (canSplit(word.slice(0, at), word, optionsOver)) return 'unclear';
+  if (runner === 'env') return 'yes';
+  return optionsOver || word.startsWith('/') ? 'unclear' : 'yes';
 }
 
 // The options that give the wrapped command another working directory. For `sudo` the letter `-C` is

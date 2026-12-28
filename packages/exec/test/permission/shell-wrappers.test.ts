@@ -201,6 +201,58 @@ describe('env and sudo: a word with = in it is not the command', () => {
     expect(await verdictOf(command, 'default')).toBe('deny');
   });
 
+  // The shell can turn such a word into several, the command among them: by a variable whose value holds a blank,
+  // by a brace list, by the names a star finds.
+  it.each([
+    'env $V=1',
+    'env A$V=1 ls',
+    'env -i ${V}=1 ls',
+    'env -- $V=1 ls',
+    'env *=1 ls',
+    'env ?=1 ls',
+    'env [a]=1 ls',
+    `env {A=1,curl} ${URL}`,
+    `env -u X {A=1,/usr/bin/curl} ${URL}`,
+    `env {A="}",curl} ${URL}`,
+    `env {A=\${V},curl} ${URL}`,
+    'env {V=1,rm} -rf ~',
+    'env a-b=$V',
+    'env V+=$V ls',
+    'env /a/b=$V ls',
+    'env -- A=$V ls',
+    'env -- PATH=$PATH:/x ls',
+    'env a-b={1,2} ls',
+    'env $V=1/nice ls',
+    'nice env $V=1 ls',
+    'sudo $V=1',
+    'sudo a-b=$V ls',
+    'sudo -- $V=1 ls',
+    'sudo /x$V=1 ls',
+    `sudo {A=1,curl} ${URL}`,
+  ])('%s is refused in both modes, for nobody can say what runs', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+    expect(await verdictOf(command, 'default')).toBe('deny');
+  });
+
+  // The first can run a hidden command as well, but `PATH=$PATH:/x` is too common to refuse.
+  it.each([
+    'env PATH=$PATH:/x ls',
+    'sudo A=$V ls',
+    'env A={1,2} ls',
+    'env A=*.txt ls',
+    'env a-b=*.txt ls',
+    'env a.b=$HOME/x ls',
+    'env a{b=1 ls',
+    'env -u$V=1 ls',
+    `env A='{"a":1,"b":2}' ls`,
+  ])('%s asks', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('ask');
+  });
+
+  it('a lone brace in front of the = hides no command', async () => {
+    expect(await verdictOf(`env a{b=1 curl ${URL}`, 'yolo')).toBe('deny');
+  });
+
   // What sudo does with a path that holds a `=`, and with such a word behind `--`, is not in its manual.
   it.each([
     'sudo /tmp/a=b/rm -rf ~',

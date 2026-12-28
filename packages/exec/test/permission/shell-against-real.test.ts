@@ -384,4 +384,19 @@ describe.skipIf(process.platform === 'win32')('the peel against the real shells'
     expect(numbersRun(some).map((at) => at.slice(0, 1))).toEqual(['{', '{', '3', '4', '5']);
     expect(some.filter((line) => !parseShellCommand(line).parseError)).toEqual([]);
   });
+
+  it('a word with a = that the shell turns into a program is refused, and does run it', () => {
+    const some = [
+      `P='${PROBE} 1'; env $P=1`,
+      `P='A=1 ${PROBE} 2'; env $P=1`,
+      `P='=1 ${PROBE} 3'; env A$P=1`,
+      `env {A=1,${PROBE}} 4`,
+      `env -i {A=1,${join(folder, 'bin', PROBE)}} 5`,
+      `env -- {A=1,${PROBE}} 6`,
+      `P='1 ${PROBE} 7'; env a-b=$P`,
+      `P='1 ${PROBE} 8'; env -- A=$P`,
+    ];
+    expect(numbersRun(some).map((at) => at.slice(0, 1))).toEqual([...'12345678']);
+    expect(some.filter((line) => !parseShellCommand(line).parseError)).toEqual([]);
+  });
 });
