@@ -40,7 +40,10 @@ export interface Folder {
   readonly files: readonly Listed[];
   /** How many files are not in `files` because their names are those of secret files. */
   readonly leftOut: number;
-  /** Null for a file that cannot be read or is no longer the listed one. Never throws. */
+  /**
+   * Null for a file that cannot be read or is no longer the listed one, as far as the disk tells: it can give the
+   * number of a deleted file to a new one. Never throws.
+   */
   start(i: number): Start | null;
   /** The start of the file with this number in `files`. Never throws and never waits for a writer. */
   read(i: number): FileAnswer;

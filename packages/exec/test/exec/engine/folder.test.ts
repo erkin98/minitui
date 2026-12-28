@@ -31,7 +31,7 @@ import {
 } from '../../../src/exec/engine/folder.js';
 
 const BAIT = 'BAIT';
-/** Some files only the system has, in folders no app is given. */
+/** Some files only the system has, most of them in folders no app is given. */
 const openAny = openWith(() => null);
 const isRoot = process.getuid?.() === 0;
 const ROOT = 'root may read everything, so a permission cannot stop it';
@@ -238,17 +238,54 @@ describe('openFolder: where the folder is', () => {
     expect(openFolder(null).path).toBe('');
   });
 
-  it('asks about the path as it was given and as it is, and lists nothing after a no', () => {
+  it('asks about the path as it was given and as it is, and lists nothing after a no', (ctx) => {
+    ctx.skip(isRoot, ROOT);
     symlinkSync(dir, join(base, 'link'));
     const asked: (readonly string[])[] = [];
     const never = openWith((spellings) => {
       asked.push(spellings);
       return 'can hold secrets';
     });
-    expect(() => never(join(base, 'link'))).toThrow(
-      expect.objectContaining({ name: 'EngineFolderError', why: 'can hold secrets' }),
-    );
+    chmodSync(dir, 0o000); // tried, the listing would fail and say something else
+    try {
+      expect(() => never(join(base, 'link'))).toThrow(
+        expect.objectContaining({ name: 'EngineFolderError', why: 'can hold secrets' }),
+      );
+    } finally {
+      chmodSync(dir, 0o700);
+    }
     expect(asked).toEqual([[join(base, 'link'), dir]]);
+  });
+
+  // The rules are asked with a made-up home elsewhere; this is what the product does with the real one.
+  it('knows the home, the data and the settings of the person who runs it', () => {
+    const keys = ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'] as const;
+    const before = keys.map((key) => [key, process.env[key]] as const);
+    const why = (name: string): unknown => {
+      try {
+        return openFolder(join(dir, name)).files;
+      } catch (err) {
+        return err instanceof EngineFolderError ? err.why : err;
+      }
+    };
+    try {
+      process.env.HOME = dir;
+      process.env.XDG_CONFIG_HOME = join(dir, 'settings');
+      delete process.env.XDG_DATA_HOME;
+      for (const name of ['.config', '.local/share/minitui', 'settings', 'Pictures']) {
+        mkdirSync(join(dir, name), { recursive: true });
+      }
+      expect(why('')).toBe('is too wide');
+      expect(why('.config')).toBe('can hold secrets');
+      expect(why('.local/share/minitui')).toBe('can hold secrets');
+      expect(why('settings')).toBe('can hold secrets');
+      expect(why('Pictures')).toEqual([]);
+    } finally {
+      for (const [key, value] of before) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });
 

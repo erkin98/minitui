@@ -1,7 +1,8 @@
 import { isAbsolute, join } from 'node:path';
 
-// The one list of locations a gated command must never touch. The hard floor reads all of it; the
-// sandbox builds its read and write denies from the home lists, the sandbox-only list and storeDir().
+// The one list of locations a gated command must never touch. The hard floor reads all of it but the
+// two lists at the end; the sandbox builds its read and write denies from the home lists, the sandbox-only list
+// and storeDir(); the folder an app is given is judged by all of it (folder-places.ts).
 // Package-internal: no barrel re-exports it, and it imports nothing from persist or sandbox.
 
 // Directories under the home directory, written relative to it. `.config/gh` is a nested entry.
@@ -26,7 +27,7 @@ export const HOME_SECRET_FILES: readonly string[] = [
 ];
 
 // File names that are secret wherever they sit, matched against a whole path component or the part of
-// one after an `=`: private keys and `credentials`. Floor only.
+// one after an `=`: private keys and `credentials`. Not in the sandbox.
 export const SECRET_FILE_NAMES: readonly string[] = [
   'id_rsa',
   'id_ed25519',
@@ -35,11 +36,12 @@ export const SECRET_FILE_NAMES: readonly string[] = [
   'credentials',
 ];
 
-// `.env` and every `.env.<suffix>` name, wherever it sits. Floor only.
+// `.env` and every `.env.<suffix>` name, wherever it sits. Not in the sandbox.
 export const ENV_FILE_NAME = '.env';
 
 // Endings that make a file secret wherever it sits: certificates and private keys. A document that
-// merely ends in `.key` (a presentation file, an HLS key file) is floored too; recorded cost. Floor only.
+// merely ends in `.key` (a presentation file, an HLS key file) is floored too; recorded cost. Not in the
+// sandbox.
 export const SECRET_SUFFIXES: readonly string[] = ['.pem', '.p12', '.pfx', '.key'];
 
 // Whether one path component names a secret file: the component, or the part of it after any `=`
