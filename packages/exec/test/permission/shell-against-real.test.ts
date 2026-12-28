@@ -182,6 +182,12 @@ describe.skipIf(process.platform === 'win32')('the parser against the real shell
     60_000,
   );
 
+  it.each(['/bin/sh', 'bash'])('%s takes the home behind a 1# for a word of its own', (shell) => {
+    const line = `HOME=${quoted(folder)}; p 1# \${HOME}`;
+    expect(ranBy(shell, folder, [line]).map((one) => one.args)).toEqual([['1#', folder]]);
+    expect(parseShellCommand(line).parseError).toBe(true);
+  });
+
   // Where `/bin/sh` is bash (macOS, Fedora) both read the line alike, and the rows above cannot show why
   // `&>` is refused.
   it('two shells read &> differently, or /bin/sh is bash here', (test) => {
