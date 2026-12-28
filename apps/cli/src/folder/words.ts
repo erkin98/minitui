@@ -9,19 +9,19 @@ export const LINES_WARNING =
   'The model gets these lines and nothing else of the file. If you say no, the app may read the file wrongly and show wrong totals as if they were right.';
 /** For a file `firstLines` gives null for. */
 export const NO_LINES =
-  'That file is empty, is not plain text, or is one long line without a blank. Pick another one, or say no.';
+  'No lines of that file can be shown. It may be empty, closed to you, changed since the folder was opened, not plain text, or begin with empty lines or a very long one. Pick another one, or say no.';
 export const leftOutWords = (count: number): string =>
   count === 1
     ? '1 file left out: by its name it holds a key or a password'
     : `${count} files left out: by their names they hold keys or passwords`;
 
 export const NO_FOLDER = 'There is no such folder.';
-export const HIDDEN_NAME = 'The name of that folder has characters that cannot be shown.';
+export const HIDDEN_NAME = 'The path of that folder has characters that cannot be shown.';
 const REFUSED: Readonly<Record<FolderRefusal, string>> = {
   'cannot be listed': 'That folder cannot be read.',
   'holds too much':
     'That folder holds more than 50,000 files and folders, or too many long names. Pick a smaller one.',
-  'can hold secrets': 'That folder can hold keys or passwords, so no app may read it.',
+  'can hold secrets': 'That place can hold keys or passwords, so no app may read it.',
   'is too wide': 'Pick a folder inside this one: the files that lie here can hold passwords.',
 };
 

@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FILE_KINDS, type FileKind, type FolderShape } from '@minitui/types';
@@ -55,6 +63,28 @@ describe('madeUpFiles', () => {
     expect(beyond.length).toBeGreaterThan(9_000);
   });
 
+  // An app that looks for files of the same size takes all of them for one group otherwise, and runs out of time.
+  it('few files share a size, none is negative, and they add up for any count', () => {
+    const sizes = madeUpFiles(CROWDED).map((file) => file.size);
+    expect(new Set(sizes).size).toBeGreaterThan(9_000);
+    const middle = CROWDED.bytes / sizes.length;
+    expect(Math.min(...sizes)).toBeGreaterThan(0.49 * middle);
+    expect(Math.max(...sizes)).toBeLessThan(1.51 * middle + sizes.length);
+    for (const count of [1, 2, 3, 7, 100, 3_179, 3_576]) {
+      for (const bytes of [0, 1, count - 1, 90_000_000_000]) {
+        const files = madeUpFiles({ ...EMPTY, types: { jpg: count }, bytes });
+        expect(Math.min(...files.map((file) => file.size))).toBeGreaterThanOrEqual(0);
+        expect(files.reduce((sum, file) => sum + file.size, 0)).toBe(bytes);
+      }
+    }
+  });
+
+  it('the days of a month are spread over it', () => {
+    const shape = { ...EMPTY, types: { jpg: 60 }, oldest: '2025-03', newest: '2025-03' };
+    const days = madeUpFiles(shape).map((file) => new Date(file.time).getUTCDate());
+    expect(new Set(days).size).toBe(28);
+  });
+
   it('is the same each time, so that a trial can be repeated', () => {
     expect(madeUpFiles(MIXED)).toEqual(madeUpFiles(MIXED));
   });
@@ -83,6 +113,33 @@ describe('makeFolder', () => {
   it('on the disk an app may have it, and it has the shape that was given', () => {
     const { path } = makeFolder(MIXED);
     expect(openDoor(path, {})).toMatchObject({ kind: 'open', leftOut: 0, shape: MIXED });
+  });
+
+  it('a month before 1970 is on the disk as it was given', () => {
+    const shape = { ...EMPTY, types: { txt: 3 }, oldest: '1969-11', newest: '2020-12', bytes: 30 };
+    expect(openDoor(makeFolder(shape).path, {})).toMatchObject({ shape });
+  });
+
+  it('in the month that is not over no file is later than now', () => {
+    const month = new Date().toISOString().slice(0, 7);
+    const shape = { ...EMPTY, types: { jpg: 60 }, oldest: month, newest: month, bytes: 60_000 };
+    const door = openDoor(makeFolder(shape).path, {});
+    if (door.kind === 'refused') throw new Error(door.why);
+    expect(door.shape).toEqual(shape);
+    expect(Math.max(...door.files.map((file) => file.time))).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('leaves no file open', (ctx) => {
+    ctx.skip(process.platform !== 'linux', 'needs the /proc file system of Linux');
+    const { path } = makeFolder(MIXED);
+    const held = readdirSync('/proc/self/fd').flatMap((fd) => {
+      try {
+        return [readlinkSync(`/proc/self/fd/${fd}`)];
+      } catch {
+        return []; // the one that listed the folder is closed by now
+      }
+    });
+    expect(held.filter((target) => target.startsWith(path))).toEqual([]);
   });
 
   it('only the person can open the folder and the files', (ctx) => {
@@ -131,9 +188,9 @@ describe('makeFolder', () => {
   });
 
   it('one that cannot be finished throws and leaves nothing', () => {
-    // The first file gets 5 bytes; the second would get 5.5, which Node refuses on every system.
+    // The first file gets 2 bytes; the second would get 8.5, which Node refuses on every system.
     const shape = { ...EMPTY, types: { txt: 1, mp4: 1 }, bytes: 10.5 };
-    expect(madeUpFiles(shape).map((file) => file.size)).toEqual([5, 5.5]);
+    expect(madeUpFiles(shape).map((file) => file.size)).toEqual([2, 8.5]);
     expect(() => makeFolder(shape)).toThrow();
     expect(readdirSync(base)).toEqual([]);
   });

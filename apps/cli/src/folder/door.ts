@@ -28,7 +28,8 @@ export type Door = OpenDoor | { readonly kind: 'refused'; readonly why: string }
  */
 function whole(text: string): string {
   const lines = text.slice(0, text.lastIndexOf('\n') + 1);
-  return lines.trim() === '' ? text.replace(/(?<!\S)\S+$/, '') : lines;
+  // U+FEFF is a blank to `\s`, and can stand inside a key
+  return lines.trim() === '' ? text.replace(/(?<!\S)[\S\ufeff]+$/, '') : lines;
 }
 
 function textOf({

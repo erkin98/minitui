@@ -42,11 +42,16 @@ afterEach(() => {
 
 const free: SpendStore = { hold: async () => ({ total: 0, settle: async () => {} }) };
 
-/** Every request body the writer sends, as text. The answer is a refusal, so nothing else has to be made up. */
+/**
+ * Every request the writer sends, as text: the address, the headers and the body. The answer is a refusal, so nothing
+ * else has to be made up.
+ */
 async function sent(asked: readonly (readonly [WriteRequest, FailedReply | null])[]) {
-  const bodies: string[] = [];
-  const fetch = async (_: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    bodies.push(typeof init?.body === 'string' ? init.body : '');
+  const requests: string[] = [];
+  const fetch = async (to: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const { url, headers } = new Request(to, init);
+    const body = typeof init?.body === 'string' ? init.body : '';
+    requests.push([url, ...[...headers].flat(), body].join('\n'));
     return Response.json(
       { type: 'error', error: { type: 'invalid_request_error', message: 'no' } },
       { status: 400 },
@@ -64,7 +69,7 @@ async function sent(asked: readonly (readonly [WriteRequest, FailedReply | null]
   });
   const { signal } = new AbortController();
   for (const [request, repair] of asked) await write({ request, repair, signal });
-  return bodies;
+  return requests;
 }
 
 const requestsFor = (
@@ -94,21 +99,22 @@ describe('what the model is told of a folder', () => {
   it('holds no name, in a build, a change and a repair, before and after a yes and a no', async () => {
     const lines = door.firstLines(door.files.findIndex((f) => f.name === `shown.${WORD}`));
     if (lines === null) throw new Error('the file has lines to show');
-    const bodies = await sent([
+    const requests = await sent([
       ...requestsFor('sum it', 'not asked'),
       ...requestsFor('sum it', 'said no'),
       ...requestsFor('sum it', lines),
     ]);
-    expect(bodies).toHaveLength(12);
-    for (const body of bodies) {
-      expect(body).toContain('3 files');
-      expect(body.toLowerCase()).not.toContain(WORD);
+    expect(requests).toHaveLength(12);
+    expect(requests[0]).toMatch(/^https:\/\/[^]*\ncontent-type\napplication\/json\n/);
+    for (const request of requests) {
+      expect(request).toContain('3 files');
+      expect(request.toLowerCase()).not.toContain(WORD);
     }
-    for (const body of bodies.slice(8)) expect(body).toContain('day;sum');
+    for (const request of requests.slice(8)) expect(request).toContain('day;sum');
   });
 
   it('would be noticed: a name the person typed does go out', async () => {
-    const bodies = await sent(requestsFor(`sum ${door.path}`, 'not asked'));
-    for (const body of bodies) expect(body.toLowerCase()).toContain(WORD);
+    const requests = await sent(requestsFor(`sum ${door.path}`, 'not asked'));
+    for (const request of requests) expect(request.toLowerCase()).toContain(WORD);
   });
 });

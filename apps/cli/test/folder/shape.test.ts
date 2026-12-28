@@ -45,6 +45,23 @@ describe('shapeOf', () => {
     });
   });
 
+  // The tests run in UTC, where a month of the person's own clock would look the same.
+  it('the month is that of UTC, wherever the person is', () => {
+    const before = process.env.TZ;
+    process.env.TZ = 'Pacific/Kiritimati'; // 14 hours ahead
+    try {
+      const time = Date.UTC(2025, 0, 31, 23);
+      expect(new Date(time).getMonth()).toBe(1);
+      expect(shapeOf([file('a.txt', time)])).toMatchObject({
+        oldest: '2025-01',
+        newest: '2025-01',
+      });
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
   it('an empty folder has no kinds and no months', () => {
     expect(shapeOf([])).toEqual({ types: {}, oldest: null, newest: null, bytes: 0 });
   });

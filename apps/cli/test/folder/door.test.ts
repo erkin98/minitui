@@ -14,7 +14,7 @@ import type { RedactionPolicy } from '@minitui/agent-core';
 import { EngineFolderError } from '@minitui/exec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDoor, type OpenDoor } from '../../src/folder/door.js';
-import { leftOutWords, refusalWords } from '../../src/folder/words.js';
+import { leftOutWords, NO_LINES, refusalWords } from '../../src/folder/words.js';
 
 let base: string;
 let dir: string; // the picked folder
@@ -71,6 +71,8 @@ describe('openDoor: a folder no app may have', () => {
     expect(why(join(base, 'missing'))).toBe('There is no such folder.');
     expect(why(join(dir, 'file'))).toBe('That is not a folder.');
     expect(why(join(base, '.ssh'))).toContain('keys or passwords');
+    put('id_rsa', ''); // a file, so the words are of a place and not of a folder
+    expect(why(join(dir, 'id_rsa'))).toMatch(/^That place can hold keys or passwords/);
     expect(why('/')).toContain('Pick a folder inside this one');
   });
 
@@ -90,12 +92,13 @@ describe('openDoor: a folder no app may have', () => {
     expect(why('')).toBe('There is no such folder.');
   });
 
-  it('a folder whose real name holds something that cannot be seen, also behind a plain link', () => {
+  it('a folder whose real path holds something that cannot be seen, also behind a plain link', () => {
     const hidden = join(base, 'pay\u202etxt');
-    mkdirSync(hidden);
+    mkdirSync(join(hidden, 'plain name'), { recursive: true });
     symlinkSync(hidden, join(base, 'plain'));
-    expect(why(hidden)).toContain('cannot be shown');
-    expect(why(join(base, 'plain'))).toContain('cannot be shown');
+    for (const path of [hidden, join(base, 'plain'), join(hidden, 'plain name')]) {
+      expect(why(path)).toBe('The path of that folder has characters that cannot be shown.');
+    }
   });
 });
 
@@ -129,6 +132,10 @@ describe('firstLines: a whole file', () => {
     put('Pay Müller.csv', 'day;sum\n1;2\n');
     const lines = open().firstLines(0);
     expect(lines).toMatchObject({ kind: 'csv', text: 'day;sum\n1;2\n' });
+    put('Zettel.md', '# a');
+    const door = open();
+    const at = door.files.findIndex((f) => f.name === 'Zettel.md');
+    expect(door.firstLines(at)).toMatchObject({ kind: 'md', text: '# a' });
   });
 
   it('the last line stays, with or without an end', () => {
@@ -178,6 +185,15 @@ describe('firstLines: a file that goes on behind the first 4,096 bytes', () => {
     expect(text).not.toContain('ghp_');
   });
 
+  // U+FEFF is a blank to `\s`, and the pattern for the key reads over it.
+  it('half of a key with an unseen mark in it is not there', () => {
+    const text = linesOf(
+      `token=${'a'.repeat(4000)} ${'w '.repeat(33)}ghp_a1B2c3D4e5F6\ufeff${LONG}`,
+    );
+    expect(text).toContain('w w');
+    expect(text).not.toContain('ghp_');
+  });
+
   // The end of the block is never read, so what hides it is the pattern for a key block without an end.
   it('a private key that goes on behind the end is not there', () => {
     const lines = Array.from({ length: 300 }, (_, i) => `MIIEpAIBAAKCAQEA${String(i)}`).join('\n');
@@ -209,4 +225,41 @@ describe('firstLines: a file with no text to show', () => {
     renameSync(join(base, 'link'), join(dir, 'listed.txt'));
     expect(door.firstLines(0)).toBeNull();
   });
+});
+
+describe('the words for a file without lines', () => {
+  const file = (text: string | Buffer) => (): void => {
+    put('file.csv', text);
+  };
+  it.each([
+    ['It may be empty', file(''), undefined],
+    ['not plain text', file(Buffer.from([0x61, 0xff, 0x62])), undefined],
+    ['begin with empty lines', file(`${'\n'.repeat(5000)}1;2\n`), undefined],
+    ['a very long one', file(`${'x'.repeat(5000)}\n1;2\n`), undefined],
+    [
+      'changed since the folder was opened',
+      file('1;2\n'),
+      () => {
+        writeFileSync(join(base, 'saved again'), '1;3\n');
+        renameSync(join(base, 'saved again'), join(dir, 'file.csv'));
+      },
+    ],
+    [
+      'closed to you',
+      file('1;2\n'),
+      () => {
+        chmodSync(join(dir, 'file.csv'), 0o000);
+      },
+    ],
+  ] satisfies [string, () => void, (() => void) | undefined][])(
+    'say "%s", and such a file has none',
+    (words, before, after) => {
+      before();
+      const door = open();
+      after?.();
+      if (words === 'closed to you' && process.getuid?.() === 0) return; // root may read everything
+      expect(door.firstLines(0)).toBeNull();
+      expect(NO_LINES).toContain(words);
+    },
+  );
 });

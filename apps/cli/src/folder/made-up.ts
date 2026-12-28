@@ -46,21 +46,31 @@ const monthNo = (month: string | null): number => {
   return year * 12 + at - 1;
 };
 
+/** From half to one and a half times the middle, in pairs that make up two middles; the last takes what is left. */
+function sizesOf(bytes: number, count: number): readonly number[] {
+  const middle = bytes / Math.max(1, count);
+  const sizes = Array.from({ length: Math.max(0, count - 1) }, (_, i) => {
+    const share = (((i >> 1) * 7919) % 10_007) / 10_007;
+    return Math.floor(middle * (i % 2 === 0 ? 0.5 + share : 1.5 - share));
+  });
+  return count === 0 ? [] : [...sizes, bytes - sizes.reduce((sum, size) => sum + size, 0)];
+}
+
 /** The files without the disk. A shape without months is given January 2025. */
 export function madeUpFiles(shape: FolderShape): readonly MadeUp[] {
   const kinds = kindsOf(shape);
   const last = kinds.length - 1;
   const from = monthNo(shape.oldest);
   const span = monthNo(shape.newest) - from;
-  const each = Math.floor(shape.bytes / Math.max(1, kinds.length));
+  const sizes = sizesOf(shape.bytes, kinds.length);
   return kinds.map((kind, i) => {
     const month = from + (last === 0 ? 0 : Math.round((i / last) * span));
     const ending = kind === 'other' ? '' : `.${kind}`;
     return {
       kind,
       name: `${WORDS[i % WORDS.length] ?? 'file'}-${String(i + 1).padStart(5, '0')}${ending}`,
-      size: i === last ? shape.bytes - each * last : each,
-      time: Date.UTC(Math.floor(month / 12), month % 12, 1 + ((i * 7) % 28), 12),
+      size: sizes[i] ?? 0,
+      time: Date.UTC(Math.floor(month / 12), month % 12, 1 + ((i * 11) % 28), i % 24, i % 60),
     };
   });
 }
@@ -82,12 +92,20 @@ const START: ReadonlyMap<FileKind, Buffer> = new Map(
   FILE_KINDS.map((kind) => [kind, Buffer.from(TEXT[kind] ?? 'MADE UP').subarray(0, FILLED)]),
 );
 
+/** In the month that is not over, no later than now: a real folder has no such file. */
+function notAhead(time: number, now: number): number {
+  const monthOf = (at: number): string => new Date(at).toISOString().slice(0, 7);
+  return monthOf(time) === monthOf(now) ? Math.min(time, now) : time;
+}
+
 function make(path: string, { kind, size, time }: MadeUp): void {
   const file = openSync(path, 'wx', 0o600);
   try {
     writeSync(file, START.get(kind) ?? Buffer.alloc(0));
     ftruncateSync(file, size); // shorter, or longer by what takes no room on most disks
-    futimesSync(file, time / 1000, time / 1000);
+    // as a date, because Node reads a number below 0 as now
+    const at = new Date(notAhead(time, Date.now()));
+    futimesSync(file, at, at);
   } finally {
     closeSync(file);
   }
