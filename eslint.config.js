@@ -211,8 +211,8 @@ try {
   localIgnores = [];
 }
 
-// Floor on the local-only ignores loaded above: this config and eslint.ignores.local.mjs are
-// both untracked, so an entry there could silently disable linting on a real repo tree — the
+// Floor on the local-only ignores loaded above: eslint.ignores.local.mjs is untracked, so an entry
+// there could silently disable linting on a real repo tree — the
 // vacuous-gate failure the policy fixtures exist to prevent, one level up. Reject any local
 // ignore that targets a tracked tree; the repo's own intentional ignores live in the config's
 // ignores block below, not here.
@@ -254,6 +254,8 @@ export default tseslint.config(
       'apps/eslint-policy-fixture/**',
       // Compiled only by scripts/check-type-fixtures.mjs, where each must fail on its marked line.
       'packages/agent-core/type-fixtures/**',
+      // Hostile programs, read as text by the closed engine's tests and never imported.
+      'packages/exec/test/fixtures/engine/**',
       // Any local-only working-copy trees (absent in a clean clone) come from the
       // best-effort loader above; the rule set is untouched.
       ...localIgnores,
@@ -266,6 +268,16 @@ export default tseslint.config(
   // real type gap" previously left to review. (The lint:test-policy mock-grep is the
   // other half — replacement-mock bans; this is the type/async half.)
   ...tseslint.configs.recommendedTypeChecked,
+  {
+    // Shipped source only: no console output (diagnostics go through the injected DiagnosticsPort) and
+    // no file longer than 800 lines. Tests and scripts are outside this block on purpose. Witness rows in
+    // config/eslint-witness-rows.js prove both rules fire on a source path and stay quiet on a test path.
+    files: ['packages/*/src/**/*.{ts,tsx,mts,cts}', 'apps/*/src/**/*.{ts,tsx,mts,cts}'],
+    rules: {
+      'no-console': 'error',
+      'max-lines': ['error', { max: 800 }],
+    },
+  },
   {
     // JavaScript files take the same plugins and the DAG rule: without them the policy rules named below
     // are unknown to a .js/.mjs file (and a forbidden edge would pass in one). They carry no type

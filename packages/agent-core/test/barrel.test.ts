@@ -51,6 +51,10 @@ describe('package barrel (src/index.ts) value-export reachability', () => {
       'ContextOverflowError',
       'RouteError',
       'toRunError',
+      'createWriter',
+      'FileLines',
+      'filesIn',
+      'folderWords',
       // wildcard-forwarded from ./ports and ./visibility
       'createSpecSink',
       'systemClock',

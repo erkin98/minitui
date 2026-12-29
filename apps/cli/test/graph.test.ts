@@ -97,6 +97,7 @@ async function build(
     redactionPolicy?: AppGraphDeps['redactionPolicy'];
     effort?: AppGraphDeps['effort'];
     renderer?: RendererPort;
+    mountStatus?: AppGraphDeps['mountStatus'];
   } = {},
 ) {
   const sandbox = fakeSandbox(
@@ -124,6 +125,7 @@ async function build(
     ...(over.redactionPolicy !== undefined ? { redactionPolicy: over.redactionPolicy } : {}),
     ...(over.effort !== undefined ? { effort: over.effort } : {}),
     ...(over.renderer !== undefined ? { renderer: over.renderer } : {}),
+    ...(over.mountStatus !== undefined ? { mountStatus: over.mountStatus } : {}),
   });
   return { graph, sandbox, session, log, stderr, wiring: () => wiring };
 }
@@ -206,7 +208,7 @@ describe('buildAppGraph: sandbox and teardown', () => {
 });
 
 describe('buildAppGraph: cancel and the exec in flight', () => {
-  it('cancel makes the router refuse later work as cancelled', async () => {
+  it('cancel makes the router refuse later work', async () => {
     const { graph } = await build({ mode: 'yolo' });
     graph.cancel();
     const permission = videoMergeCatalog.permissionOf('merge');
@@ -219,8 +221,8 @@ describe('buildAppGraph: cancel and the exec in flight', () => {
       elementKey: 'go',
     });
     expect(outcome).toMatchObject({
-      status: 'failed',
-      fault: { stderrExcerpt: 'cancelled before start' },
+      status: 'denied',
+      reason: 'minitui is closing',
     });
   });
 });
@@ -549,7 +551,10 @@ describe('buildAppGraph: the repair of a failed action', () => {
 
 // A real renderer port that mounts nothing and keeps the dispatcher the host gave it: the same object a
 // widget press goes through, so a test can raise an action as a renderer would.
-function recordingRenderer(): { renderer: RendererPort; dispatcher: () => ActionDispatcher } {
+function recordingRenderer(onUnmount: () => void = () => {}): {
+  renderer: RendererPort;
+  dispatcher: () => ActionDispatcher;
+} {
   let captured: ActionDispatcher | undefined;
   return {
     renderer: {
@@ -559,7 +564,7 @@ function recordingRenderer(): { renderer: RendererPort; dispatcher: () => Action
           update: () => {},
           applyStatePatch: () => {},
           onAction: () => () => {},
-          unmount: () => {},
+          unmount: onUnmount,
         });
       },
     },
@@ -657,5 +662,77 @@ describe('buildAppGraph: what the host lets through from a renderer', () => {
     const { dispatcher } = await mounted();
     const outcome = await dispatcher.dispatch('wipe-disk', ctxFor('wipe-disk'));
     expect(outcome).toEqual({ status: 'denied', reason: 'action is not in the catalog' });
+  });
+});
+
+describe('buildAppGraph: the end of the run', () => {
+  const turn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+
+  // A graph with everything on: the status line, an app and a merge that waits for its answer.
+  async function running(over: { failing?: boolean } = {}) {
+    const events: string[] = [];
+    const off = (what: string) => () => {
+      events.push(what);
+      if (over.failing === true) throw new Error(`${what} failed`);
+    };
+    const rec = recordingRenderer(off('app off'));
+    const session = fakeSession({ onCancel: () => events.push('cancel') });
+    const built = await build({
+      session,
+      renderer: rec.renderer,
+      mountStatus: () => ({ update: () => {}, unmount: off('status off') }),
+    });
+    const checked = await built.graph.validate(streamOf(VALID_SPEC_LINES), () => streamOf(''));
+    if (!checked.ok) throw new Error('the fixture spec did not validate');
+    const { spec } = checked;
+    built.graph.mountStatus();
+    const app = await built.graph.host.mount(spec);
+    const permission = videoMergeCatalog.permissionOf('merge');
+    const merge = rec
+      .dispatcher()
+      .dispatch('merge', {
+        actionName: 'merge',
+        actionKind: 'exec-local',
+        ...(permission !== undefined ? { permission } : {}),
+        resolvedParams: { inputs: ['/abs/a.mp4', '/abs/b.mp4'], codec: 'h264', output: OUTPUT },
+        stateSnapshot: {},
+        elementKey: 'go',
+      })
+      .then((outcome) => {
+        events.push(`merge ${outcome.status}`);
+        return outcome;
+      });
+    return { ...built, events, spec, app, merge };
+  }
+
+  it('stops the model and takes the screen off before it returns, then waits for the merge', async () => {
+    const { graph, app, events, merge } = await running();
+    await turn();
+    expect(events).toEqual([]); // the merge waits for its answer, or is about to ask
+    const stopped = graph.stop().then(() => events.push('stopped'));
+    expect(events).toEqual(['cancel', 'status off', 'app off']);
+    expect(graph.cancelled()).toBe(true);
+    await stopped;
+    expect(events.at(-1)).toBe('stopped');
+    expect(events).toContain('merge denied');
+    // the question was answered with a no, not left open
+    expect(await merge).toMatchObject({ status: 'denied' });
+    expect(await app.done).toEqual({ status: 'cancelled', exitCode: 130 });
+  });
+
+  it('a step that fails keeps none of the others from running', async () => {
+    const { graph, events, log } = await running({ failing: true });
+    await graph.stop();
+    expect(events).toEqual(['cancel', 'status off', 'app off', 'merge denied']);
+    expect(log.records.filter((r) => r.msg === 'a step of the way out failed')).toHaveLength(2);
+  });
+
+  it('an app that is mounted after the end is taken off at once', async () => {
+    const { graph, events, spec } = await running();
+    await graph.stop();
+    events.length = 0;
+    const late = await graph.host.mount(spec);
+    expect(events).toEqual(['app off']);
+    expect(await late.done).toEqual({ status: 'cancelled', exitCode: 130 });
   });
 });

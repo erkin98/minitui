@@ -17,6 +17,7 @@ import {
 import { noopDiagnostics, type DiagnosticsPort } from '@minitui/types';
 import { routeProviderWarnings } from './model-diagnostics.js';
 import type { VisibilityChannel, RedactionPolicy } from '../visibility/index.js';
+import { redactOwn } from '../visibility/redaction.js';
 import type { MinituiEvent } from '../events/event-types.js';
 import { createAsyncEventQueue, type AsyncEventQueue } from '../events/event-stream.js';
 import { createConversation, type Conversation } from './conversation.js';
@@ -213,13 +214,13 @@ export class AgentSession {
       // The SDK loop sends the system prompt as its own instructions option; the other loop keeps it as the
       // history's head row, which is what a non-SDK provider reads.
       const headRow = this.#config.system && !isSdkLoopRoute(this.#route);
-      const conversation = createConversation(
+      const history = createConversation(
         headRow ? [{ role: 'system', content: this.#config.system ?? '' }] : [],
-      ).append({ role: 'user', content: intent });
+      );
 
       // The run's own errors surface as in-band RUN_ERROR events, so a terminal .catch keeps a
       // hypothetical runner rejection from escaping as an unhandledRejection.
-      void this.#startRunner({ conversation, runId, queue, signal })
+      void this.#startRunner({ history, intent, runId, queue, signal })
         .finally(() => queue.close())
         .catch(() => {});
 
@@ -251,13 +252,20 @@ export class AgentSession {
    * SDK function on that path and chooses nothing. Otherwise the NON-SDK path (runProviderStream) that
    * consumes provider.streamChat directly, which is what a scripted provider needs.
    */
-  #startRunner(args: {
-    conversation: Conversation;
+  async #startRunner(args: {
+    history: Conversation;
+    intent: string;
     runId: string;
     queue: AsyncEventQueue<MinituiEvent>;
     signal: AbortSignal;
   }): Promise<void> {
-    const { conversation, runId, queue, signal } = args;
+    const { history, intent, runId, queue, signal } = args;
+    // The person's words go out as they are, but for their own key. A policy that cannot be applied ends the turn
+    // here, before anything is sent.
+    const conversation = history.append({
+      role: 'user',
+      content: redactOwn(intent, this.#config.redactionPolicy ?? {}),
+    });
     const route = this.#route;
     if (!isSdkLoopRoute(route)) {
       return runProviderStream({

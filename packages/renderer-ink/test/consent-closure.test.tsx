@@ -229,6 +229,27 @@ describe('the app is not drawn while a request is pending', () => {
     });
   }
 
+  it('opening a request clears the window and leaves the history of the terminal alone', async () => {
+    const controller = makeController([]);
+    const app = mountApp({
+      spec: emptyApp,
+      consent: controller,
+      columns: 80,
+      rows: 40,
+      tty: true,
+      debug: false,
+    });
+    await afterEffects();
+    controller.open(makeRequest());
+    await until(() => app.out.frames.some((f) => f.includes('Allow?')), 'the box');
+    await settled(app.out);
+    app.unmount();
+    const written = app.out.frames.join('');
+    const escape = String.fromCharCode(27);
+    expect(written).toContain(`${escape}[2J${escape}[H`);
+    expect(written).not.toContain(`${escape}[3J`);
+  });
+
   it('on a terminal, wrapped app rows are cleared when a request opens', async () => {
     const wide: AppSpec = {
       root: 'root',

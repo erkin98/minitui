@@ -7,7 +7,7 @@ import type { CapabilityProvider, composeValidation, MiniAppSpec } from '@minitu
 import type { AgentPort } from '@minitui/transport';
 import type { ApprovalMode, DiagnosticsPort, RuntimeFault } from '@minitui/types';
 import type { GenerationContext } from './generation.js';
-import type { GenerationStatusHandle } from './status-frame.js';
+import type { GenerationStatusHandle, mountGenerationStatus } from './status-frame.js';
 
 /** The constructor bag of the agent session, as the session itself declares it. */
 export type SessionDeps = ConstructorParameters<typeof AgentSession>[0];
@@ -58,6 +58,8 @@ export interface AppGraphDeps {
   readonly effort?: Effort | undefined;
   /** The renderer; left out, the Ink renderer over the shared store. A test injects a real recording one. */
   readonly renderer?: RendererPort | undefined;
+  /** The status line; left out, the Ink one on the real terminal. */
+  readonly mountStatus?: typeof mountGenerationStatus | undefined;
   /** Streams for the Ink renderer; left out, the real terminal. */
   readonly rendererIo?: InkRendererDeps['io'] | undefined;
 }
@@ -70,8 +72,13 @@ export interface AppGraph {
   readonly capabilities: CapabilityProvider;
   readonly binding: WidgetCatalogBinding;
   readonly dispatcher: ActionDispatcher;
-  /** Stops the model, the tools and every exec in flight. Sticky: see `cancelled`. */
+  /** Stops the model, the tools and every exec in flight, and answers a question with no. Sticky. */
   readonly cancel: () => void;
+  /**
+   * The end of the run on every way out: cancels it and takes the status line and the app off the screen, all
+   * before it returns. Settles once no action runs any more.
+   */
+  readonly stop: () => Promise<void>;
   /** True once `cancel` has run; nothing new is generated after that. */
   readonly cancelled: () => boolean;
   /** Mounts the generation status line; its Esc cancels. */
@@ -107,5 +114,5 @@ export interface RunAppGraph {
   readonly generation: GenerationContext;
 }
 
-/** What the entry drives: the run, plus the cancel and the teardown. */
-export type CliGraph = RunAppGraph & Pick<AppGraph, 'cancel' | 'sandboxNotice' | 'dispose'>;
+/** What the entry drives: the run, plus its end and the teardown. */
+export type CliGraph = RunAppGraph & Pick<AppGraph, 'stop' | 'sandboxNotice' | 'dispose'>;

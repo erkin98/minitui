@@ -49,7 +49,10 @@ export function keyRedactionPolicy(apiKey: string): RedactionPolicy {
   return { extraSecretPatterns: [new RegExp(escapeRegExp(apiKey), 'g')] };
 }
 
-/** The model route: the provider and the model handle for one key and model id; `fetch` is for the eval's meter. */
+/**
+ * The model route: the provider and the model handle for one key and model id. `fetch` is for the eval's meter, and
+ * both send through it: the session calls the model handle, the writer calls the provider.
+ */
 export function createModelRoute(args: {
   readonly apiKey: string;
   readonly modelId: string;
@@ -59,7 +62,7 @@ export function createModelRoute(args: {
 }): SdkLoopRoute {
   const { apiKey, modelId, diagnostics, redactionPolicy, fetch } = args;
   return {
-    provider: createAiSdkProvider({ apiKey, diagnostics, redactionPolicy }),
+    provider: createAiSdkProvider({ apiKey, diagnostics, redactionPolicy, fetch }),
     model: createAnthropicModel(modelId, fetch === undefined ? { apiKey } : { apiKey, fetch }),
   };
 }

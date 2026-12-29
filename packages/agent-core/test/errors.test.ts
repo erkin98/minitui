@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { APICallError, RetryError } from 'ai';
-import { ProviderError, ContextOverflowError, RouteError, toRunError } from '../src/errors.js';
+import {
+  ProviderError,
+  ContextOverflowError,
+  RouteError,
+  isRefusedRequest,
+  toRunError,
+} from '../src/errors.js';
 
 const apiError = (statusCode: number, message = 'request failed'): APICallError =>
   new APICallError({
@@ -97,5 +103,28 @@ describe('toRunError classifies by data, not by message text', () => {
       },
     };
     expect(() => toRunError(hostile)).not.toThrow();
+  });
+});
+
+describe('a request the server turned away', () => {
+  const answered = (statusCode: number, isRetryable: boolean, data?: unknown): APICallError =>
+    new APICallError({
+      message: 'no',
+      url: 'https://example.invalid/v1',
+      requestBodyValues: {},
+      statusCode,
+      isRetryable,
+      data,
+    });
+
+  it.each([
+    ['a 4xx with a body that was read', answered(401, false, { error: 'no' }), true],
+    ['one that may be asked again', answered(429, true, { error: 'later' }), false],
+    ['one without a body that was read', answered(403, false), false],
+    ['a failure of the server, also one not to be asked again', answered(501, false, {}), false],
+    ['a redirect', answered(302, false, {}), false],
+    ['any other error', new Error('no'), false],
+  ])('is only a 4xx for good: %s', (_name, error, expected) => {
+    expect(isRefusedRequest(error)).toBe(expected);
   });
 });

@@ -48,11 +48,6 @@ const unescapeSegment = (segment: string): string =>
   segment.replace(/~1/g, '/').replace(/~0/g, '~');
 
 /**
- * The render-local actions: the state trio, in the shapes json-render's own built-ins take. Anything
- * else is refused, and so is a parameter the store would silently drop: the store logs a write it
- * cannot take and returns, so the host looks first and refuses what it can see is invalid.
- */
-/**
  * The actions a renderer may run locally: json-render's state trio, and nothing else. Exported so the
  * integration package can check it equals renderer-ink's own list, which this package cannot import.
  */
@@ -62,6 +57,11 @@ export const RENDER_LOCAL_ACTIONS: ReadonlySet<string> = new Set([
   'removeState',
 ]);
 
+/**
+ * The render-local actions: the state trio, in the shapes json-render's own built-ins take. Anything
+ * else is refused, and so is a parameter the store would silently drop: the store logs a write it
+ * cannot take and returns, so the host looks first and refuses what it can see is invalid.
+ */
 function routeRenderLocal(
   actionName: string,
   params: Readonly<Record<string, unknown>>,

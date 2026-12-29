@@ -176,3 +176,160 @@ describe('the roots a wrapper yields', () => {
     expect(parseShellCommand('env - ls').roots[0]?.name).toBe('ls');
   });
 });
+
+// `env` takes every word that holds a `=` for an assignment, whatever stands before the `=`. Behind `--` that
+// goes for a word with a dash in front too, and a lone `-` is skipped there as well.
+describe('env and sudo: a word with = in it is not the command', () => {
+  it.each([
+    `env V+=1 curl ${URL}`,
+    `env a-b=1 curl ${URL}`,
+    `env 1=1 curl ${URL}`,
+    `env "a b=1" curl ${URL}`,
+    `env V=1 a-b=2 curl ${URL}`,
+    `env -- V+=1 curl ${URL}`,
+    `env -- --unset=X curl ${URL}`,
+    `env -- - curl ${URL}`,
+    `env -i -- - V=1 curl ${URL}`,
+    `nice env a-b=1 curl ${URL}`,
+    'env V+=1 rm -rf ~',
+    'env -- - rm -rf ~',
+    `sudo a-b=1 curl ${URL}`,
+    `sudo -E V+=1 curl ${URL}`,
+    'sudo V+=1 rm -rf ~',
+  ])('%s is refused in both modes', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+    expect(await verdictOf(command, 'default')).toBe('deny');
+  });
+
+  // The shell can turn such a word into several, the command among them: by a variable whose value holds a blank,
+  // by a brace list, by the names a star finds.
+  it.each([
+    'env $V=1',
+    'env A$V=1 ls',
+    'env -i ${V}=1 ls',
+    'env -- $V=1 ls',
+    'env *=1 ls',
+    'env ?=1 ls',
+    'env [a]=1 ls',
+    `env {A=1,curl} ${URL}`,
+    `env -u X {A=1,/usr/bin/curl} ${URL}`,
+    `env {A="}",curl} ${URL}`,
+    `env {A=\${V},curl} ${URL}`,
+    'env {V=1,rm} -rf ~',
+    'env a-b=$V',
+    'env V+=$V ls',
+    'env /a/b=$V ls',
+    'env -- A=$V ls',
+    'env -- PATH=$PATH:/x ls',
+    'env a-b={1,2} ls',
+    'env $V=1/nice ls',
+    'nice env $V=1 ls',
+    'sudo $V=1',
+    'sudo a-b=$V ls',
+    'sudo -- $V=1 ls',
+    'sudo /x$V=1 ls',
+    `sudo {A=1,curl} ${URL}`,
+  ])('%s is refused in both modes, for nobody can say what runs', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+    expect(await verdictOf(command, 'default')).toBe('deny');
+  });
+
+  // The first can run a hidden command as well, but `PATH=$PATH:/x` is too common to refuse.
+  it.each([
+    'env PATH=$PATH:/x ls',
+    'sudo A=$V ls',
+    'env A={1,2} ls',
+    'env A=*.txt ls',
+    'env a-b=*.txt ls',
+    'env a.b=$HOME/x ls',
+    'env a{b=1 ls',
+    'env -u$V=1 ls',
+    `env A='{"a":1,"b":2}' ls`,
+  ])('%s asks', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('ask');
+  });
+
+  it('a lone brace in front of the = hides no command', async () => {
+    expect(await verdictOf(`env a{b=1 curl ${URL}`, 'yolo')).toBe('deny');
+  });
+
+  // What sudo does with a path that holds a `=`, and with such a word behind `--`, is not in its manual.
+  it.each([
+    'sudo /tmp/a=b/rm -rf ~',
+    'sudo -- a=b/rm -rf ~',
+    `sudo -- ./a=b/curl ${URL}`,
+    `sudo -- a=b curl ${URL}`,
+    `sudo /x/a=b curl ${URL}`,
+  ])('%s is refused, whichever word sudo runs', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+  });
+
+  it.each([
+    'sudo /opt/k=v/bin/tool',
+    'sudo -- /opt/k=v/bin/tool',
+    'env FOO=bar ls',
+    'env -- A=1 ls',
+  ])('%s asks', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('ask');
+  });
+
+  it.each([
+    ['env -u X ls', 'ls'],
+    ['env --unset=X ls', 'ls'],
+    ['env -- ls a=b', 'ls'],
+    ['env - ls', 'ls'],
+    ['nice -n 5 ls a=b', 'ls'],
+    ['nice a-b=1 ls', 'a-b=1'], // only env and sudo take assignments
+  ])('%s keeps its verdict', async (command, name) => {
+    expect(parseShellCommand(command).roots[0]?.name).toBe(name);
+    expect(await verdictOf(command, 'yolo')).toBe('allow');
+  });
+});
+
+// What the shell makes of a word can be a program or a home the text does not show.
+describe('a word whose expansion hides the program or the target', () => {
+  it.each([
+    // braces with braces in them: a list in bash
+    `c{url,{}} ${URL}`,
+    `env c{url,{}} ${URL}`,
+    `nice {curl,{}} ${URL}`,
+    'r{m,{}} -rf ~',
+    'rm -rf /{home,{}}',
+    // the grammar reads a number, with the expansion inside it
+    'rm -rf 1# ${HOME}',
+    'sudo rm -rf 1# ${HOME}',
+    'rm -rf 16#${HOME}',
+    `env -u 1#\${IFS}curl ${URL}`,
+    // behind a runner, the path in front of the last slash
+    `nice {/usr/bin/curl,{}} ${URL}`,
+    'nice {/bin/rm,-rf} ~',
+    `nice curl\${IFS}${URL}`,
+    'nice $X/ls',
+    'nice $X/env ls',
+    'env nice $X/env nice ls',
+    "nice '/opt/[x]/tool' a",
+  ])('%s is refused in both modes', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('deny');
+    expect(await verdictOf(command, 'default')).toBe('deny');
+  });
+
+  it('a file name with such braces asks', async () => {
+    expect(await verdictOf('cat ~/.ss{h,{}}/id_rs{a,{}}', 'yolo')).toBe('ask');
+  });
+
+  it.each([
+    'git diff HEAD@{1}..HEAD@{0}',
+    'git show stash@{0}',
+    'find . -exec ls {} \\;',
+    `echo '{"a":1,"b":{}}'`,
+    "docker ps --format '{{.ID}},{{.Names}}'",
+    'docker run --mount type=bind,source=${HOME}/a,target=${HOME}/b img',
+    'echo 1#a 16#ff',
+    'git log -n 1 # x',
+    'nice $HOME/bin/tool',
+    'nice $HOME/bin/env ls',
+    "'/opt/[x]/tool' a",
+  ])('%s is an ordinary line', async (command) => {
+    expect(await verdictOf(command, 'yolo')).toBe('allow');
+  });
+});

@@ -28,6 +28,20 @@ export { repeatedToolCallDetector, DEFAULT_STEP_CEILING } from './guards/loop-gu
 export type { FinishReason } from './session/finish-reason.js';
 export { isTerminal } from './session/finish-reason.js';
 export { ProviderError, ContextOverflowError, RouteError, toRunError } from './errors.js';
+export { createWriter } from './writer/writer.js';
+export { FileLines } from './writer/file-lines.js';
+export { filesIn, folderWords } from './writer/request.js';
+export type {
+  FailedReply,
+  Held,
+  ModelPrice,
+  PickedFolder,
+  SpendStore,
+  WriteApp,
+  WriteFacts,
+  WriteRequest,
+  WriteResult,
+} from './writer/contract.js';
 // Re-export the ports and visibility surfaces wholesale so the package's public API is complete in one
 // place. The wildcard form is required: a named `export type { … }` list would forward only the types and
 // elide the runtime VALUES the composition root imports as callables (createSpecSink, systemClock,

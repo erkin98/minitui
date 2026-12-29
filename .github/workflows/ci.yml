@@ -1,5 +1,5 @@
 # The gate: the local pre-push chain (build, typecheck, tsc -b, lint, format, syncpack, pack:check) once on
-# the .nvmrc floor, then the test suites on every supported Node and on Ubuntu 22.04, Ubuntu 24.04, Fedora
+# the .nvmrc floor, then the test suites on the oldest supported Node, on every supported line and on Ubuntu 22.04, Ubuntu 24.04, Fedora
 # and macOS, so a push to master or a pull request cannot reach a broken tree. macOS is advisory until its
 # suites have been swept for Linux-only paths; its result shows on every run but does not block, because it
 # is a job of its own that ci-ok does not wait on. ci-ok is the single check that sums up the blocking jobs.
@@ -59,6 +59,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The oldest Node the packages promise to run on, exactly: the closed engine starts another Node
+          # process, and older ones refuse things that newer ones allow.
+          - { os: ubuntu-24.04, node: 22.13.0 }
           - { os: ubuntu-24.04, node: 22 }
           - { os: ubuntu-24.04, node: 24 }
           - { os: ubuntu-24.04, node: 26 }

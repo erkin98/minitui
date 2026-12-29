@@ -83,4 +83,24 @@ describe('the bin shim', () => {
     expect(loaded).toBeGreaterThan(-1);
     expect(settled).toBeLessThan(loaded);
   });
+
+  // Ink draws nothing when its own check finds a CI, and a key would still answer a question nobody sees.
+  it.each(['CI', 'CONTINUOUS_INTEGRATION'])('leaves ink to draw when %s is set', (name) => {
+    const check = `
+      import { createRequire } from 'node:module';
+      process.argv = [process.argv[0], 'minitui', '--version'];
+      const ink = createRequire(${JSON.stringify(at('../../apps/cli/package.json'))}).resolve('ink');
+      const asked = createRequire(ink).resolve('is-in-ci');
+      if (process.env.FIRST === undefined) await import(${JSON.stringify(BIN)});
+      process.stdout.write('ci: ' + String((await import(asked)).default));`;
+    const ask = (env: Record<string, string>): string =>
+      spawnSync(process.execPath, ['--input-type=module', '-e', check], {
+        env: { PATH: process.env.PATH ?? '', HOME: home, [name]: 'true', ...env },
+        encoding: 'utf8',
+        timeout: 30_000,
+      }).stdout;
+    expect(ask({})).toMatch(/ci: false$/);
+    // without the start file ink's check does find it
+    expect(ask({ FIRST: '1' })).toMatch(/ci: true$/);
+  });
 });

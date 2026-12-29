@@ -32,6 +32,13 @@ pre-commit:
       glob: '{package.json,**/package.json}'
       run: pnpm exec syncpack lint
 
+commit-msg:
+  commands:
+    message:
+      # A conventional subject under 70 characters, and no attribution to an AI tool
+      # (scripts/check-commit-msg.mjs; its controls also run in `pnpm lint`).
+      run: node scripts/check-commit-msg.mjs {1}
+
 pre-push:
   # Run order, by priority (lower runs first; lefthook 1.8.2 sorts commands by priority and then by
   # name, and the order of this file does not count): syncpack 1, format 2, policy-fixtures 3, build 4,
@@ -44,8 +51,8 @@ pre-push:
   commands:
     lint:
       priority: 5
-      # Repo-wide, not just staged: pre-commit's eslint sees {staged_files} only, so a
-      # rule change or a file touched outside the hook can leave the tree reding with
+      # Repo-wide, as in pre-commit, and run again here: a commit made without the hook, or a file
+      # touched outside it, can leave the tree failing with
       # every commit green. CI (.github/workflows/ci.yml) runs lint again only for pull
       # requests and pushes to master, so a push of a feature branch has no other check.
       run: pnpm run lint

@@ -30,12 +30,14 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "license": "Apache-2.0",
   "main": "./dist/index.js",
   "scripts": {
     "build": "tsup",
+    "bundle-engine": "node scripts/bundle-engine.mjs",
     "bundle-grammars": "node ../../scripts/bundle-grammars.mjs",
     "lint": "eslint .",
     "test": "vitest run",

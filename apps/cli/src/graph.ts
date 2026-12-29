@@ -5,7 +5,7 @@ import {
 } from '@minitui/agent-core';
 import { buildCatalogPrompt, hostCatalogDeps, videoMergeCatalog } from '@minitui/catalog';
 import { createInkRenderer } from '@minitui/renderer-ink';
-import { createAppHost } from '@minitui/runtime-host';
+import { createAppHost, type AppHost, type HostSession } from '@minitui/runtime-host';
 import { composeValidation } from '@minitui/spec';
 import { createDataStore, createLocalAgentPort, type AgentPort } from '@minitui/transport';
 import { noopDiagnostics } from '@minitui/types';
@@ -14,7 +14,7 @@ import { buildExecStack } from './exec-stack.js';
 import { MAX_GEN_ATTEMPTS, composeSystemPrompt, createGenerationContext } from './generation.js';
 import type { AppGraph, AppGraphDeps, SessionLike } from './graph-types.js';
 import { createRepairBridge } from './repair.js';
-import { mountGenerationStatus } from './status-frame.js';
+import { mountGenerationStatus, type GenerationStatusHandle } from './status-frame.js';
 import { bindExecEventToStore, createRendererStoreIo } from './store-bridge.js';
 import { makeToolDispatch } from './tool-dispatch.js';
 
@@ -125,15 +125,41 @@ export async function buildAppGraph(deps: AppGraphDeps): Promise<AppGraph> {
     built.submit(textOf(input), { signal }),
   );
 
-  // Unwinds the run before the terminal is touched: the model and its tools, then every exec in flight.
+  // Stops the model and its tools, then every exec in flight and every question.
   const cancel = (): void => {
     cancelRequested = true;
     built.cancel();
     stack.abort();
   };
 
+  // What is on the screen. Both pass through here, so the end of the run can take them off whatever the run
+  // is doing; ink gives the keyboard back only when it is unmounted.
+  let stopped = false;
+  let status: GenerationStatusHandle | undefined;
+  let app: HostSession | undefined;
+  const mountApp: AppHost['mount'] = async (spec) => {
+    app = await host.mount(spec);
+    // the run ended while the app was being mounted
+    if (stopped) app.dispose();
+    return app;
+  };
+
+  const stop = async (): Promise<void> => {
+    stopped = true;
+    const steps = [cancel, () => status?.unmount(), () => app?.dispose()];
+    for (const step of steps) {
+      try {
+        step();
+      } catch (e) {
+        // one step that fails must not keep the others from running
+        diagnostics.warn('a step of the way out failed', { error: String(e) });
+      }
+    }
+    await stack.settled();
+  };
+
   return {
-    host,
+    host: { ...host, mount: mountApp },
     agentPort,
     session: built,
     systemPrompt,
@@ -141,8 +167,13 @@ export async function buildAppGraph(deps: AppGraphDeps): Promise<AppGraph> {
     binding: deps.binding,
     dispatcher: stack.dispatcher,
     cancel,
+    stop,
     cancelled: () => cancelRequested,
-    mountStatus: () => mountGenerationStatus({ maxAttempts: MAX_GEN_ATTEMPTS, onCancel: cancel }),
+    mountStatus: () => {
+      const mountStatus = deps.mountStatus ?? mountGenerationStatus;
+      status = mountStatus({ maxAttempts: MAX_GEN_ATTEMPTS, onCancel: cancel });
+      return status;
+    },
     observeFault: repair.observeFault,
     observeDenied,
     bindHostSession: repair.bindHostSession,

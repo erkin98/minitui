@@ -64,6 +64,9 @@ const members: Array<[string, string]> = [
   ['a lone surrogate', String.fromCharCode(0xd800)],
   ['a Hangul filler', cp(0x3164)],
   ['the braille blank', cp(0x2800)],
+  ['a combining grapheme joiner', cp(0x034f)],
+  ['a Khmer vowel that is never written', cp(0x17b4)],
+  ['the other Khmer vowel that is never written', cp(0x17b5)],
 ];
 
 describe('a request with a control or invisible character is denied before anything else', () => {

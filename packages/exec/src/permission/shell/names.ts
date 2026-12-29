@@ -2,7 +2,7 @@ import { hasBraceExpansion } from './operands.js';
 
 // Words that can stand in command-name position without being a command: made only of digits (a file
 // descriptor the grammar read as the name), a shell reserved word left behind after a wrapper peel, or
-// an assignment word (`NAME=value`). The host cannot say which binary any of them runs.
+// an assignment word (`NAME=value`, `NAME+=value`). The host cannot say which binary any of them runs.
 const RESERVED_WORDS: ReadonlySet<string> = new Set([
   'if',
   'then',
@@ -28,7 +28,7 @@ const RESERVED_WORDS: ReadonlySet<string> = new Set([
 
 export const isDigitsOnly = (name: string): boolean => /^[0-9]+$/.test(name);
 export const isReservedWord = (name: string): boolean => RESERVED_WORDS.has(name);
-export const isAssignmentWord = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(name);
+export const isAssignmentWord = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(name);
 
 export const isNonCommandName = (name: string): boolean =>
   isDigitsOnly(name) || isReservedWord(name) || isAssignmentWord(name);

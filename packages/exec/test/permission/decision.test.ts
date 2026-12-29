@@ -318,7 +318,19 @@ describe('git: an option that runs a program asks, in every mode', () => {
       '--namespace',
       '--config-env',
       '--super-prefix',
+      '--shallow-file',
+      '--attr-source',
+      '--list-cmds',
+      '--bare',
+      '--no-such-option',
     ].flatMap((option) => [`git ${option} status`, `git ${option}=/x status`]),
+    'git --shallow-file x -c core.pager=x status',
+    'git --attr-source HEAD -c core.pager=x log',
+    'git --no-pager -c core.pager=x log',
+    'git --no-pager --bare log',
+    'git --no-pager=x log',
+    'git -Px log',
+    'git -- status',
   ];
   it.each(global)('a global option: %s', async (command) => {
     await expectAskEverywhere(command, 'git');
@@ -343,6 +355,36 @@ describe('git: an option that runs a program asks, in every mode', () => {
   ];
   it.each(afterSubcommand)('after the subcommand: %s', async (command) => {
     await expectAskEverywhere(command, 'git');
+  });
+
+  // the whole list of options that change nothing about what runs or where
+  it.each([
+    '--no-pager',
+    '-P',
+    '--version',
+    '-v',
+    '--help',
+    '-h',
+    '--html-path',
+    '--man-path',
+    '--info-path',
+    '--no-replace-objects',
+    '--no-lazy-fetch',
+    '--no-optional-locks',
+    '--no-advice',
+    '--literal-pathspecs',
+    '--glob-pathspecs',
+    '--noglob-pathspecs',
+    '--icase-pathspecs',
+  ])('control: %s before the subcommand keeps the verdict', async (option) => {
+    for (const command of [
+      `git ${option} status`,
+      `git --no-pager ${option} log`,
+      `git ${option}`,
+    ]) {
+      expect(staticVerdict(command, 'git')).toBe('allow');
+      expect(await yoloVerdict(command, 'git')).toBe('allow');
+    }
   });
 
   it.each([

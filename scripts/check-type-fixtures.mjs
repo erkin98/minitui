@@ -3,7 +3,7 @@
 // marks the line that must not compile with a `// expect-error: <why>` comment right above it; the check
 // passes only when the compiler reports exactly one error, of the named code, on that line. A fixture that
 // compiles cleanly fails the check, so the check cannot pass on a wall that is not there.
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -21,6 +21,41 @@ const FIXTURES = [
     'packages/agent-core/type-fixtures/unread-part-type.ts',
     'packages/agent-core/tsconfig.test.json',
     2322,
+  ],
+  [
+    'packages/agent-core/type-fixtures/hand-made-lines.ts',
+    'packages/agent-core/tsconfig.test.json',
+    2322,
+  ],
+  [
+    'packages/agent-core/type-fixtures/file-name-as-kind.ts',
+    'packages/agent-core/tsconfig.test.json',
+    2353,
+  ],
+  [
+    'packages/agent-core/type-fixtures/change-without-a-wish.ts',
+    'packages/agent-core/tsconfig.test.json',
+    2322,
+  ],
+  [
+    'packages/agent-core/type-fixtures/any-text-as-error-name.ts',
+    'packages/agent-core/tsconfig.test.json',
+    2322,
+  ],
+  [
+    'packages/agent-core/type-fixtures/lines-made-outside.ts',
+    'packages/agent-core/tsconfig.test.json',
+    2673,
+  ],
+  [
+    'packages/agent-core/type-fixtures/lines-without-a-policy.ts',
+    'packages/agent-core/tsconfig.test.json',
+    2554,
+  ],
+  [
+    'packages/agent-core/type-fixtures/writer-without-a-policy.ts',
+    'packages/agent-core/tsconfig.test.json',
+    2345,
   ],
 ];
 
@@ -61,7 +96,22 @@ function checkFixture(file, tsconfig, code) {
   ];
 }
 
+// A fixture that nobody lists is never compiled, so its wall could fall unseen.
+function unlisted() {
+  const listed = new Set(FIXTURES.map(([file]) => file));
+  return readdirSync(join(root, 'packages'))
+    .map((name) => `packages/${name}/type-fixtures`)
+    .filter((dir) => existsSync(join(root, dir)))
+    .flatMap((dir) => readdirSync(join(root, dir)).map((name) => `${dir}/${name}`))
+    .filter((file) => !listed.has(file))
+    .map((file) => `${file}: is not in the list of this script`);
+}
+
 let failed = false;
+for (const problem of unlisted()) {
+  console.error(problem);
+  failed = true;
+}
 for (const [file, tsconfig, code] of FIXTURES) {
   for (const problem of checkFixture(file, tsconfig, code)) {
     console.error(problem);

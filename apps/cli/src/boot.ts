@@ -147,31 +147,46 @@ const SHOW_CURSOR = '\x1b[?25h';
 const TERMINATING_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 const CRASH_FALLBACK = 'unexpected failure';
 
+/**
+ * How long the way out waits for what is still running. An action that is told to stop is killed for good
+ * after two seconds, and its half-written file is removed after that.
+ */
+export const LEAVE_WAIT_MS = 2500;
+
 export type TerminatingSignal = (typeof TERMINATING_SIGNALS)[number];
 
-/** What terminal restore needs from the process, so a test can drive every exit path by hand. */
+/** What the way out needs from the process, so a test can drive every exit path by hand. */
 export interface ProcessPort {
-  readonly pid: number;
   onExit(listener: () => void): void;
+  /** The listener stays for every later signal, until `raise`. */
   onSignal(signal: TerminatingSignal, listener: () => void): void;
+  /** The listener stays for every later crash. */
   onCrash(listener: (reason: unknown) => void): void;
+  /** From here on a failed write to the terminal is dropped. */
+  ignoreOutputErrors(): void;
+  /** Ends the process by the signal: every listener of it goes first, whoever added it. */
   raise(signal: TerminatingSignal): void;
   exit(code: number): void;
 }
 
 export const realProcess: ProcessPort = {
-  pid: process.pid,
   onExit: (listener) => {
     process.once('exit', listener);
   },
   onSignal: (signal, listener) => {
-    process.once(signal, listener);
+    process.on(signal, listener);
   },
   onCrash: (listener) => {
-    process.once('uncaughtException', listener);
-    process.once('unhandledRejection', listener);
+    process.on('uncaughtException', listener);
+    process.on('unhandledRejection', listener);
+  },
+  ignoreOutputErrors: () => {
+    // A write to a terminal that is gone does not throw: it raises an error event, and one that nobody
+    // listens to is a crash.
+    for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
   },
   raise: (signal) => {
+    process.removeAllListeners(signal);
     process.kill(process.pid, signal);
   },
   exit: (code) => process.exit(code),
@@ -188,13 +203,19 @@ export interface RestoreOptions {
   readonly formatCrash: (text: string) => string;
 }
 
+/** Stops the run and takes it off the screen; the promise settles when nothing of it runs any more. */
+export type StopRun = () => void | Promise<void>;
+
 export interface TerminalRestoreHandle {
-  /** Idempotent: runs the cancel hook, then the restore write, exactly once across every exit path. */
-  restore(): void;
-  /** The renderer marks that it entered the alternate screen; restore leaves it only then. */
+  /**
+   * The one way out: runs the hook, gives the terminal back, then waits for what the hook left running,
+   * `LEAVE_WAIT_MS` at most. Every call after the first gets the same promise; it never rejects.
+   */
+  leave(): Promise<void>;
+  /** The renderer marks that it entered the alternate screen; the way out leaves it only then. */
   markAltScreen(entered: boolean): void;
-  /** One hook that runs before the terminal is touched; the entry wires the run graph's cancel to it. */
-  onBeforeExit(hook: () => void): void;
+  /** One hook that runs before the terminal is touched; the entry wires the end of the run to it. */
+  onBeforeExit(hook: StopRun): void;
 }
 
 function crashText(reason: unknown, format: (text: string) => string): string {
@@ -205,57 +226,96 @@ function crashText(reason: unknown, format: (text: string) => string): string {
   }
 }
 
+// Settles with the work, or when the time is up. The timer is a live one on purpose: with nothing else
+// left to wait for, the process would otherwise end before the work has.
+function settledWithin(work: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    work.then(done, done);
+  });
+}
+
 /**
- * Registers a restore of the terminal on every way out: the exit event, a terminating signal (re-raised
- * after the restore so the shell sees the real 128+n status) and a crash that no try/finally catches (an
- * uncaught throw or a rejection in a detached callback). The signal and crash paths run the cancel hook
- * synchronously and cannot wait for asynchronous teardown such as the sandbox disposal; the normal path
- * in the entry does that before it calls `restore`.
+ * Registers the way out on every end of the process: the exit event, a terminating signal and a crash that
+ * no try/finally catches (an uncaught throw or a rejection in a detached callback). A signal is sent again
+ * after the wait, so the shell sees the real 128+n status; a crash ends with 1.
+ *
+ * The listeners stay until the end. Ink listens for the same signals, and once its listener is the only one
+ * left it ends the process at the next signal, in the middle of the wait. A window that closes sends its
+ * signal twice, so a repeated SIGHUP or SIGTERM changes nothing; Ctrl-C while minitui is already leaving
+ * ends it at once.
  */
 export function registerTerminalRestore(options: RestoreOptions): TerminalRestoreHandle {
   const out = options.out ?? process.stdout;
   const err = options.err ?? process.stderr;
   const proc = options.proc ?? realProcess;
-  let done = false;
   let altScreen = false;
-  let hook: (() => void) | undefined;
+  let hook: StopRun | undefined;
+  let left: Promise<void> | undefined;
+  // a signal or a crash has decided how the process ends
+  let ending = false;
 
-  const restore = (): void => {
-    if (done) return;
-    done = true;
-    const cancel = hook;
-    hook = undefined;
+  const stopRun = (): void | Promise<void> => {
     try {
-      cancel?.();
+      return hook?.();
     } catch {
-      // a failing cancel must never keep the terminal from being restored
-    }
-    try {
-      out.write(`${altScreen ? LEAVE_ALT_SCREEN : ''}${SHOW_CURSOR}`);
-    } catch {
-      // stdout may be closed at crash time; the restore is best effort
+      // a failing hook must never keep the terminal from being restored
+      return undefined;
     }
   };
 
-  proc.onExit(restore);
+  const leave = (): Promise<void> => {
+    if (left !== undefined) return left;
+    proc.ignoreOutputErrors();
+    const running = stopRun();
+    try {
+      out.write(`${altScreen ? LEAVE_ALT_SCREEN : ''}${SHOW_CURSOR}`);
+    } catch {
+      // the restore is best effort
+    }
+    left = running === undefined ? Promise.resolve() : settledWithin(running, LEAVE_WAIT_MS);
+    return left;
+  };
+
+  // A system that cannot send the signal (Windows knows no SIGHUP) must not leave minitui running.
+  const raise = (signal: TerminatingSignal): void => {
+    try {
+      proc.raise(signal);
+    } catch {
+      proc.exit(1);
+    }
+  };
+
+  proc.onExit(() => void leave());
   for (const signal of TERMINATING_SIGNALS) {
     proc.onSignal(signal, () => {
-      restore();
-      proc.raise(signal);
+      if (signal === 'SIGINT' && left !== undefined) {
+        raise(signal);
+        return;
+      }
+      if (ending) return;
+      ending = true;
+      void leave().then(() => raise(signal));
     });
   }
   proc.onCrash((reason) => {
-    restore();
+    const waited = leave();
     try {
       err.write(`${crashText(reason, options.formatCrash)}\n`);
     } catch {
       // stderr may be closed too
     }
-    proc.exit(1);
+    if (ending) return;
+    ending = true;
+    void waited.then(() => proc.exit(1));
   });
 
   return {
-    restore,
+    leave,
     markAltScreen(entered) {
       altScreen = entered;
     },

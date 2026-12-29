@@ -558,6 +558,10 @@ describe('CONSENT_FORBIDDEN', () => {
     ['Hangul filler (U+3164)', '\u3164'],
     ['halfwidth Hangul filler (U+FFA0)', '\uffa0'],
     ['braille pattern blank (U+2800)', '\u2800'],
+    ['combining grapheme joiner (U+034F)', '\u034f'],
+    ['Khmer vowel inherent AQ (U+17B4)', '\u17b4'],
+    ['Khmer vowel inherent AA (U+17B5)', '\u17b5'],
+    ['a file name with a joiner in it', 'clip\u034f.mp4'],
     ['a blank hidden inside a word', 'ffm\u2800peg'],
   ];
   it.each(blankLooking)('matches %s', (_name, text) => {
@@ -579,6 +583,8 @@ describe('CONSENT_FORBIDDEN', () => {
     ['a Latin letter with a combining accent', 'e\u0301'],
     ['an emoji written with a variation selector (U+FE0F)', '\u2764\ufe0f'],
     ['an emoji', String.fromCodePoint(0x1f600)],
+    ['Khmer letters with a vowel sign', '\u1781\u17d2\u1798\u17c2'],
+    ['a Mongolian variation selector (U+180B)', '\u1820\u180b'],
     ['the ideographic space (U+3000)', '\u3000'],
     ['the no-break space (U+00A0)', '\u00a0'],
     ['the replacement character (U+FFFD)', '\ufffd'],

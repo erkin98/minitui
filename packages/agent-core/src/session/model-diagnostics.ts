@@ -5,7 +5,7 @@ import { toRunError } from '../errors.js';
 // One contained call into the diagnostics port. The port is injected by the host and may throw or hand back
 // a rejected promise; neither may change a turn's events or become an unhandled rejection. The record is
 // built inside the same guard, because building it (redaction, JSON) can throw too.
-function report(
+export function report(
   port: DiagnosticsPort,
   msg: string,
   build: () => Record<string, unknown>,

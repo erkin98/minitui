@@ -126,3 +126,51 @@ describe('builtins that evaluate a quoted operand ask in every mode', () => {
     expect(parseShellCommand(command).roots[0]?.opaque).toBeUndefined();
   });
 });
+
+// These builtins store what they read under a name they are given, `HOME` and `PATH` included, so
+// `$HOME` in the same command is no longer the home the host knows and a name no longer the program it
+// was. The host does not follow what they store: every other command beside one of them asks, wherever
+// it stands (the parts of a pipeline and of a list with `&` run side by side).
+describe('a command beside a builtin that sets a variable asks in every mode', () => {
+  it.each([
+    ['read HOME < f; rm -rf $HOME/x', ['read', 'rm']],
+    ['read PATH < f; ls', ['read', 'ls']],
+    ['read x; ls', ['read', 'ls']],
+    ['ls; read x', ['read', 'ls']],
+    ['ls | read x', ['read', 'ls']],
+    ['builtin read PATH < f; ls', ['builtin', 'read', 'ls']],
+    ['mapfile -t PATH < f; ls', ['mapfile', 'ls']],
+    ['ls; mapfile -t lines', ['mapfile', 'ls']],
+    ['readarray -t PATH < f; ls', ['readarray', 'ls']],
+    ['ls; readarray -t lines', ['readarray', 'ls']],
+    ['getopts ab PATH; ls', ['getopts', 'ls']],
+    ['ls; getopts ab x', ['getopts', 'ls']],
+    ['read x; read y', ['read']],
+  ] as const)('asks for %s', async (command, words) => {
+    expect(await bothModes(command, ...words)).toEqual(['ask', 'ask']);
+  });
+  it('marks the other command, and not the builtin alone', () => {
+    const roots = parseShellCommand('read x; ls').roots;
+    expect(roots.map((root) => [root.name, root.opaque])).toEqual([
+      ['read', undefined],
+      ['ls', true],
+    ]);
+  });
+  it.each([
+    ['read x', ['read']],
+    ['read -r line < f', ['read']],
+    ['mapfile -t lines', ['mapfile']],
+    ['readarray -t lines', ['readarray']],
+    ['getopts ab x', ['getopts']],
+    ['echo read; ls', ['echo', 'ls']],
+  ] as const)('keeps the verdict of %s', async (command, words) => {
+    expect(await bothModes(command, ...words)).toEqual(['allow', 'allow']);
+  });
+});
+
+// `jobs -x` starts the program that follows it.
+describe('jobs asks in every mode', () => {
+  it.each([['jobs'], ['jobs -x ls'], ['jobs -l']])('asks for %s', async (command) => {
+    expect(await bothModes(command, 'jobs', 'ls')).toEqual(['ask', 'ask']);
+  });
+});

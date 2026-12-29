@@ -39,6 +39,11 @@ export function assertValidCwd(cwd: string): void {
   if (!st.isDirectory()) throw new CwdError(`cwd is not a directory: ${cwd}`);
 }
 
+/** A gated command is read from; nothing is written to it. */
+export type CommandStdio = ['ignore', 'pipe', 'pipe'];
+/** The closed engine is written to and read from; what it says on stderr is dropped. */
+export type EngineStdio = ['pipe', 'pipe', 'ignore'];
+
 export interface SpawnOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
@@ -47,11 +52,19 @@ export interface SpawnOptions {
   /** POSIX: child leads its OWN process group so abort can kill the whole tree via kill(-pid). */
   readonly detached: boolean;
   /** A MUTABLE tuple (not `readonly`) so node's SpawnOptions.stdio (a mutable StdioOptions) accepts it. */
-  readonly stdio: ['ignore', 'pipe', 'pipe'];
+  readonly stdio: CommandStdio | EngineStdio;
 }
 
+/**
+ * A command without an environment gets the host's, scrubbed. The engine has to name its own (an empty
+ * one), so leaving it out cannot hand it the host's by accident.
+ */
+type SpawnArgs =
+  | { cwd: string; env?: NodeJS.ProcessEnv; stdio?: CommandStdio }
+  | { cwd: string; env: NodeJS.ProcessEnv; stdio: EngineStdio };
+
 /** The ONE place spawn options are built: windowsHide, shell:false, group-detach, scrubbed env, validated cwd. */
-export function buildSpawnOptions(args: { cwd: string; env?: NodeJS.ProcessEnv }): SpawnOptions {
+export function buildSpawnOptions(args: SpawnArgs): SpawnOptions {
   assertValidCwd(args.cwd);
   return {
     cwd: args.cwd,
@@ -59,6 +72,6 @@ export function buildSpawnOptions(args: { cwd: string; env?: NodeJS.ProcessEnv }
     windowsHide: true,
     shell: false,
     detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: args.stdio ?? ['ignore', 'pipe', 'pipe'],
   };
 }

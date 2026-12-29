@@ -34,6 +34,23 @@ export {
 export type { RunnerEvent, RunSpec, MergeSpec, RunnerDeps, LocalRunner } from './exec/index.js';
 export type { CapabilityProvider } from './exec/capabilities.js';
 
+// --- the closed engine: one way to start a generated app; everything behind it stays internal ---
+export { startApp } from './exec/index.js';
+export type {
+  EngineCallbacks,
+  EngineEnd,
+  EngineEvent,
+  EngineSession,
+  EngineTag,
+  StartApp,
+} from './exec/index.js';
+
+// --- the folder an app is given: what openFolder refuses, startApp refuses too ---
+export { openFolder } from './exec/index.js';
+export type { Folder } from './exec/index.js';
+export { EngineFolderError } from './errors.js';
+export type { FolderRefusal } from './errors.js';
+
 // --- sanitize: only the one-string alias is public; consumers import the rest from the sanitiser ---
 export { sanitizeUntrusted } from './sanitize/index.js';
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createMockProvider, createSpecSink, createVisibilityChannel } from '@minitui/agent-core';
+import type { StopRun } from '../src/boot.js';
 import type { AppGraphDeps, CliGraph } from '../src/graph-types.js';
 import { createGenerationContext } from '../src/generation.js';
 import { DEFAULT_MODEL, VERSION, cliMain, type CliBootApi, type CliDeps } from '../src/index.js';
@@ -19,7 +20,6 @@ interface Harness {
   logLines: string[];
   scrub: () => (line: string) => string;
   formatCrash: () => (text: string) => string;
-  cancelHook: () => (() => void) | undefined;
 }
 
 // Real implementations of the entry's seams: a boot API that records what the entry does with the terminal
@@ -40,7 +40,7 @@ function harness(
   const logLines: string[] = [];
   let scrub: (line: string) => string = (line) => line;
   let formatCrash: (text: string) => string = (text) => text;
-  let hook: (() => void) | undefined;
+  let hook: StopRun | undefined;
   const diag = recordingDiagnostics();
   const boot: CliBootApi = {
     detectEnv: () => ({ isInteractive: over.interactive ?? true, logPath: '/log/minitui.log' }),
@@ -59,8 +59,9 @@ function harness(
     registerTerminalRestore: (options) => {
       formatCrash = options.formatCrash;
       return {
-        restore: () => {
-          events.push('restore');
+        leave: async () => {
+          events.push('leave');
+          await hook?.();
         },
         markAltScreen: () => {},
         onBeforeExit: (next) => {
@@ -84,8 +85,10 @@ function harness(
     cancelled: () => false,
     bindHostSession: () => {},
     generation: createGenerationContext(),
-    cancel: () => {
-      events.push('cancel');
+    stop: async () => {
+      events.push('stop');
+      await Promise.resolve();
+      events.push('stopped');
     },
     sandboxNotice: over.notice,
     dispose:
@@ -115,7 +118,6 @@ function harness(
     logLines,
     scrub: () => scrub,
     formatCrash: () => formatCrash,
-    cancelHook: () => hook,
   };
 }
 
@@ -199,18 +201,17 @@ describe('cliMain: a run', () => {
     expect(seen?.intent).toBe('merge my clips');
   });
 
-  it('tears down in order: cancel the run, wait for the sandbox, restore the terminal, close the log', async () => {
+  it('tears down in order: the way out with the end of the run, the sandbox, the log', async () => {
     const h = harness();
     await cliMain(['merge'], h.deps);
-    expect(h.events).toEqual(['cancel', 'dispose', 'restore', 'log.close']);
+    expect(h.events).toEqual(['leave', 'stop', 'stopped', 'dispose', 'log.close']);
   });
 
-  it('wires the run graph cancel to the terminal restore, so a signal stops the run first', async () => {
+  it('gives the terminal back when the graph could not be built', async () => {
     const h = harness();
-    await cliMain(['merge'], h.deps);
-    h.events.length = 0;
-    h.cancelHook()?.();
-    expect(h.events).toEqual(['cancel']);
+    const deps = { ...h.deps, buildAppGraph: () => Promise.reject(new Error('no graph')) };
+    expect(await cliMain(['merge'], deps)).toBe(1);
+    expect(h.events).toEqual(['leave', 'log.close']);
   });
 
   it('announces an inactive sandbox once, in one line', async () => {
@@ -234,13 +235,13 @@ describe('cliMain: a run', () => {
     expect(shown).toContain('boom');
     expect(shown).not.toContain(CSI);
     expect(shown).not.toContain(KEY);
-    expect(h.events).toEqual(['cancel', 'dispose', 'restore', 'log.close']);
+    expect(h.events).toEqual(['leave', 'stop', 'stopped', 'dispose', 'log.close']);
   });
 
   it('a failing sandbox release does not change the exit code', async () => {
     const h = harness({ dispose: () => Promise.reject(new Error('release failed')) });
     expect(await cliMain(['merge'], h.deps)).toBe(0);
-    expect(h.events).toEqual(['cancel', 'restore', 'log.close']);
+    expect(h.events).toEqual(['leave', 'stop', 'stopped', 'log.close']);
   });
 });
 
@@ -366,6 +367,31 @@ describe('cliMain: the API key stays out of everything it writes', () => {
       text,
     );
     expect(cleaned).not.toContain(KEY);
+  });
+
+  it.each([
+    ['a line end', `${KEY}\n`],
+    ['a Windows line end', `${KEY}\r\n`],
+    ['blanks around it', `  ${KEY} `],
+  ])('an API key with %s is found and hidden without it', async (_name, given) => {
+    const h = harness({
+      env: { ANTHROPIC_API_KEY: given },
+      run: () => Promise.reject(new Error(`bad header for ${KEY}`)),
+    });
+    expect(await cliMain(['merge'], h.deps)).toBe(1);
+    expect(h.err.join('\n')).toContain('bad header for');
+    expect(h.err.join('\n')).not.toContain(KEY);
+    const patterns = h.built[0]?.redactionPolicy?.extraSecretPatterns ?? [];
+    expect(patterns.some((p) => new RegExp(p.source, p.flags).test(`with ${KEY} in it`))).toBe(
+      true,
+    );
+  });
+
+  it('a key of blanks alone is no key', async () => {
+    const h = harness({ env: { ANTHROPIC_API_KEY: ' \r\n' } });
+    expect(await cliMain(['merge'], h.deps)).toBe(1);
+    expect(h.err).toEqual(['minitui: ANTHROPIC_API_KEY is not set']);
+    expect(h.built).toEqual([]);
   });
 
   it('an API key with regular-expression characters still matches exactly', async () => {

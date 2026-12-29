@@ -1,11 +1,11 @@
-// NOT YET WIRED into root `pack:check`: the `--offline` install below fails with
-// ERR_PNPM_NO_OFFLINE_META for `@anthropic-ai/sandbox-runtime@0.0.60`, whose resolution metadata is
-// not in the offline mirror the resolver reads. Until that is resolved, a run counts as passing when
-// every check before the install printed OK and the install fails with ERR_PNPM_NO_OFFLINE_META at
-// the `pnpm install --offline` step; any earlier failure is a defect of this script or the package.
+// NOT YET WIRED into root `pack:check`: the `--offline` install below fails, because pnpm's offline mirror
+// lacks what the resolver asks for. Which package it names first has changed with the state of the store
+// (`@anthropic-ai/sandbox-runtime`, `@pnpm/exe`, `pnpm`). Until that is resolved, a run counts as passing when
+// every check before the install printed OK and the failure is in that `pnpm install --offline` step; any
+// earlier failure is a defect of this script or the package.
 //
 // Published-artifact gate: pack exec (+ its internal workspace deps @minitui/types,
-// @minitui/renderer-core and @minitui/sanitizer) → assert the seven-file tarball, the manifest
+// @minitui/renderer-core and @minitui/sanitizer) → assert the ten-file tarball, the manifest
 // (concrete deps, @types/node shipped as a dependency, engines floor, exact exports) and the
 // declaration banner → install into a throwaway strict consumer with --offline → tsc (types:[],
 // lib ES2023, skipLibCheck:false) forces the WHOLE dist/index.d.ts to resolve with no ambient
@@ -64,8 +64,9 @@ try {
     name,
     pack(join(packagesDir, name.slice('@minitui/'.length))),
   ]);
-  // 2. Assert EXACTLY the seven intended files: exec is the one package that ships a runtime asset
-  // (the bash grammar and the parser runtime); pnpm pack adds the root LICENSE.
+  // 2. Assert EXACTLY the ten intended files: exec is the one package that ships runtime assets
+  // (the bash grammar, the parser runtime, and the closed engine with its notices); pnpm pack adds
+  // the root LICENSE.
   const files = execFileSync('tar', ['-tzf', tgz], { encoding: 'utf8' })
     .split('\n')
     .filter(Boolean)
@@ -73,6 +74,9 @@ try {
     .sort();
   const want = [
     'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'dist/child.mjs',
+    'dist/engine.wasm',
     'dist/index.d.ts',
     'dist/index.js',
     'dist/index.js.map',
@@ -146,9 +150,10 @@ try {
       files: ['probe.ts'],
     }),
   );
-  // The probe names every public export (fifteen values, sixteen types), so a dropped re-export reds
+  // The probe names every public export (eighteen values, twenty-four types), so a dropped re-export reds
   // TS2305 on the SHIPPED artifact.
   const PUBLIC_VALUES = [
+    'EngineFolderError',
     'SandboxUnavailableError',
     'buildFfmpegRun',
     'buildPermissionRequest',
@@ -161,15 +166,24 @@ try {
     'createSandboxManager',
     'ensureParserReady',
     'makeFfmpegProgressParser',
+    'openFolder',
     'parseFfmpegProgress',
     'parseShellCommand',
     'sanitizeUntrusted',
+    'startApp',
   ];
   const PUBLIC_TYPES = [
     'ActionRouterDeps',
     'CallbackDeps',
     'CapabilityProvider',
+    'EngineCallbacks',
+    'EngineEnd',
+    'EngineEvent',
+    'EngineSession',
+    'EngineTag',
     'ExecLocalDeps',
+    'Folder',
+    'FolderRefusal',
     'LocalRunner',
     'MergeSpec',
     'PathRule',
@@ -181,6 +195,7 @@ try {
     'SandboxPolicy',
     'SandboxProbe',
     'SandboxViolation',
+    'StartApp',
     'WrappedArgv',
   ];
   const names = (list) => list.map((n) => `  ${n},\n`).join('');

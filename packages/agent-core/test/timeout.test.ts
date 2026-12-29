@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { withTimeout, withIdleTimeout } from '../src/guards/timeout.js';
 import { rejectionRecorder } from './helpers/sdk-model.js';
@@ -154,5 +156,33 @@ describe('withIdleTimeout releases its source', () => {
     ).rejects.toThrow('idle');
     await recorder.settle();
     expect(src.returns()).toBe(1);
+  });
+});
+
+// The oldest supported Node keeps no strong hold on the signals an AbortSignal.any() was made from, so a deadline
+// nobody else held was collected and never came. Newer ones hold it themselves.
+describe('a deadline while memory is cleaned up', () => {
+  setFlagsFromString('--expose_gc');
+  const collect: unknown = runInNewContext('gc');
+
+  it('still comes', async () => {
+    if (typeof collect !== 'function') throw new Error('no way to collect');
+    const user = new AbortController();
+    const other = new AbortController();
+    const signal = withTimeout(AbortSignal.any([user.signal, other.signal]), 100);
+    const cleaning = setInterval(() => {
+      collect();
+    }, 10);
+    const came = await new Promise<boolean>((resolve) => {
+      const waited = setTimeout(() => {
+        resolve(false);
+      }, 1500);
+      signal.addEventListener('abort', () => {
+        clearTimeout(waited);
+        resolve(true);
+      });
+    });
+    clearInterval(cleaning);
+    expect(came).toBe(true);
   });
 });

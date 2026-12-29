@@ -141,14 +141,9 @@ export function makeOffCatalogFallback(): React.ComponentType<{ element: { type:
   };
 }
 
-// The clear-terminal sequence: erase the screen and the scrollback, cursor home.
-const CLEAR_TERMINAL =
-  String.fromCharCode(27) +
-  '[2J' +
-  String.fromCharCode(27) +
-  '[3J' +
-  String.fromCharCode(27) +
-  '[H';
+// Erases the window and puts the cursor home. What has scrolled out of the window is the person's own
+// history and stays.
+const CLEAR_SCREEN = String.fromCharCode(27) + '[2J' + String.fromCharCode(27) + '[H';
 
 // DEC-2026 synchronized output (tear-free streaming frames). ink 6.8.0 brackets its own
 // throttled TTY frame writes in these escapes, but skips the bracketing whenever it detects a
@@ -181,20 +176,6 @@ export function withSynchronizedOutput(stdout: NodeJS.WriteStream): NodeJS.Write
   });
 }
 
-// ONE immutable prepare pass at bind + every update:
-//  1. hasCanonicalKeys on the raw spec — the key predicate, first, because the sanitiser walks a graph
-//     that shares references as a tree (exponential);
-//  2. sanitizeSpecStrings — the SPEC sanitize chokepoint;
-//  3. assertSpecOnCatalog — synchronous allowlist gate;
-//  4. checkElementTree — children form a tree within the depth bound;
-//  5. a `watch` map is refused (the installed renderer has no watch implementation);
-//  6. binding rewrite (`on`, single or array): the result has EXACTLY the keys action and params —
-//     confirm, the onSuccess/onError callback chains and every unknown key are dropped, because
-//     json-render's confirmation dialog renders agent-authored confirm text when present and its
-//     action provider runs onSuccess.set (ungated state write) / onSuccess.action (secondary
-//     action) / onError.* past the frozen action grammar — and gated actions get params[ELEMENT_KEY]
-//     injected (handlers receive ONLY params — there is no other element-key channel);
-//  7. props normalized to {} (json-render's element props field is required).
 // Each element type the spec uses is resolved through the binding once, here, before any render. A type
 // that resolves to nothing is refused: a marker in the frame would hide that the catalog lists a
 // component the renderer cannot draw.
@@ -248,6 +229,21 @@ function rewriteBindings(
   return rewritten;
 }
 
+// ONE immutable prepare pass at bind + every update:
+//  1. hasCanonicalKeys on the raw spec — the key predicate, first, because the sanitiser walks a graph
+//     that shares references as a tree (exponential);
+//  2. sanitizeSpecStrings — the SPEC sanitize chokepoint;
+//  3. assertSpecOnCatalog — synchronous allowlist gate;
+//  4. checkElementTree — children form a tree within the depth bound;
+//  5. refuseUnbound — every element type the spec uses has a component;
+//  6. a `watch` map is refused (the installed renderer has no watch implementation);
+//  7. binding rewrite (`on`, single or array): the result has EXACTLY the keys action and params —
+//     confirm, the onSuccess/onError callback chains and every unknown key are dropped, because
+//     json-render's confirmation dialog renders agent-authored confirm text when present and its
+//     action provider runs onSuccess.set (ungated state write) / onSuccess.action (secondary
+//     action) / onError.* past the frozen action grammar — and gated actions get params[ELEMENT_KEY]
+//     injected (handlers receive ONLY params — there is no other element-key channel);
+//  8. props normalized to {} (json-render's element props field is required).
 function prepareSpec(
   spec: AppSpec,
   catalog: MinituiCatalog,
@@ -398,7 +394,7 @@ export function mountInk(args: MountInkArgs): InkMountHandle {
   // otherwise stay on the screen above the box.
   const clearScreenForRequest = (): void => {
     if (rawStdout.isTTY !== true || args.io?.debug === true) return;
-    stdout.write(CLEAR_TERMINAL);
+    stdout.write(CLEAR_SCREEN);
     mounted.instance?.clear();
   };
 

@@ -1,11 +1,13 @@
 import { basename } from 'node:path';
 import { foldCase } from './host.js';
+import { textIsUnresolved } from './operands.js';
 
 // Opaque shell-spawners: the real payload is a quoted string the AST cannot see.
 // We gate the SPAWNER itself and force ask — we never strip-and-trust the inner string.
 // The second half of the list holds shells, command-string builtins and runners the option tables
 // below do not model: their inner command cannot be located reliably, so they are not peeled.
-// `compgen` is there because its `-W` word list and its `-C` command are run like `eval` text.
+// `compgen` is there because its `-W` word list and its `-C` command are run like `eval` text, and `jobs`
+// because `jobs -x` starts the program that follows it.
 export const OPAQUE_SPAWNERS: ReadonlySet<string> = new Set([
   'sh',
   'bash',
@@ -40,6 +42,7 @@ export const OPAQUE_SPAWNERS: ReadonlySet<string> = new Set([
   'systemd-run',
   'parallel',
   'compgen',
+  'jobs',
 ]);
 
 // Arg-runners: take an inner argv we CAN re-resolve, so we peel the wrapper and gate the inner
@@ -270,9 +273,30 @@ const OPTIONS: Readonly<Record<string, OptionTable>> = {
 // host-affecting `docker run -v /:/host …` is a mount escape beyond argv parsing.
 const LEADING_POSITIONALS: Record<string, number> = { timeout: 1, chroot: 1 };
 
-// Runners that skip `NAME=value` words before the inner command, as `env` does.
-const SKIPS_ASSIGNMENTS: ReadonlySet<string> = new Set(['env', 'sudo']);
-const ASSIGNMENT_WORD = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// Whether the shell can make several words of one that holds a `=`, the command among them: `env $V=1`,
+// `env {A=1,curl} x`, `env a-b=$V`. It can in `env PATH=$PATH:/x ls` too; that is too common, and it asks.
+const canSplit = (name: string, word: string, optionsOver: boolean): boolean =>
+  /[*?[]/.test(name) || ((optionsOver || !PLAIN_NAME.test(name)) && textIsUnresolved(word));
+
+// Whether a runner takes a word before the inner command for an assignment. `env` takes every word that
+// holds a `=`, whatever stands before the `=`, and behind `--` also one that begins with a dash. `sudo` takes
+// them among its options only. What it does with one that begins with `/`, or behind `--`, is not in its
+// manual: unclear, so the word may be the command and every later word is judged as one too. A word the shell
+// can split is unclear as well, and as a program behind a runner it is refused (`rootsOf` in roots.ts).
+function readAssignment(
+  runner: string,
+  word: string,
+  optionsOver: boolean,
+): 'yes' | 'no' | 'unclear' {
+  const at = word.indexOf('=');
+  if (at === -1 || (runner !== 'env' && runner !== 'sudo')) return 'no';
+  if (word.startsWith('-') && !optionsOver) return 'no';
+  if (canSplit(word.slice(0, at), word, optionsOver)) return 'unclear';
+  if (runner === 'env') return 'yes';
+  return optionsOver || word.startsWith('/') ? 'unclear' : 'yes';
+}
 
 // The options that give the wrapped command another working directory. For `sudo` the letter `-C` is
 // `--close-from`, which changes no directory, so only `env` lists it.
@@ -373,13 +397,19 @@ function innerStart(
   readonly positionals: number;
 } {
   let i = 0;
+  let optionsOver = false;
   let unmodelled = false;
   let skipped = false;
   let directory = false;
   let root = false;
   while (i < rest.length) {
     const tok = rest[i]!;
-    if (SKIPS_ASSIGNMENTS.has(runner) && ASSIGNMENT_WORD.test(tok)) {
+    const assignment = readAssignment(runner, tok, optionsOver);
+    if (assignment === 'unclear') {
+      unmodelled = true;
+      break;
+    }
+    if (assignment === 'yes') {
       i++;
       skipped = true;
       continue;
@@ -388,11 +418,13 @@ function innerStart(
       i++; // a lone dash is a flag of env, not the inner command
       continue;
     }
+    if (optionsOver) break;
     if (!tok.startsWith('-') || tok === '-') break; // first positional (`-` is a stdin sentinel)
     if (tok === '--') {
       i++;
-      break;
-    } // explicit end-of-options
+      optionsOver = true; // an assignment can still follow
+      continue;
+    }
     const option = readOption(runner, tok);
     unmodelled ||= option.unmodelled;
     directory ||= option.directory;

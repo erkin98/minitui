@@ -166,8 +166,8 @@ async function runInteractive(
       ...(deps.effort !== undefined ? { effort: deps.effort } : {}),
     });
     graph = built;
-    // A signal or a crash stops the run before the terminal is touched.
-    term.onBeforeExit(() => built.cancel());
+    // Every way out stops the run before the terminal is touched, and waits for what still runs.
+    term.onBeforeExit(built.stop);
     if (built.sandboxNotice !== undefined) deps.err(`minitui: ${built.sandboxNotice}`);
     return await deps.run(args, built);
   } catch (e) {
@@ -177,14 +177,14 @@ async function runInteractive(
     deps.err(`minitui: ${clean.message(e)}`);
     return 1;
   } finally {
-    // In this order: stop the run, wait for the sandbox to be released, then give the terminal back.
-    graph?.cancel();
+    // In this order: stop the run and give the terminal back, wait for the running actions, then release
+    // the sandbox they ran in.
+    await term.leave();
     try {
       await graph?.dispose();
     } catch (e) {
       diagnostics.warn('sandbox release failed', { error: clean.message(e) });
     }
-    term.restore();
     log.close();
   }
 }
@@ -218,7 +218,9 @@ export async function cliMain(argv: readonly string[], deps: CliDeps = {}): Prom
   }
 
   // A missing key is a one-line error now, not a provider failure in the middle of a half-built screen.
-  const apiKey = env.ANTHROPIC_API_KEY;
+  // Trimmed here, once: a key read from a file can end with a line break. The request would go through with
+  // it, and the key would then be looked for in the wrong form wherever it has to be hidden.
+  const apiKey = env.ANTHROPIC_API_KEY?.trim();
   if (apiKey === undefined || apiKey === '') {
     err('minitui: ANTHROPIC_API_KEY is not set');
     return 1;

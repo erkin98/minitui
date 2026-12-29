@@ -104,6 +104,26 @@ describe('the cap on anchored tails of the store-directory check', () => {
   });
 });
 
+// A word is read in pieces, and behind each of the first letters of a short option again. 4,096
+// characters is the longest command the engine takes, so a word cannot be longer.
+describe('the longest word a command can hold is judged in under 50 ms', () => {
+  const word = (part: string, start = ''): string => (start + part.repeat(4096)).slice(0, 4096);
+  it.each([
+    ['colons', word(':')],
+    ['colons and slashes', word(':/')],
+    ['option letters', word('x', '-')],
+    ['anchored tails', word('=~')],
+    ['eight option letters before colons and slashes', word(':/', '-aaaaaaaa')],
+    ['eight option letters before climbing pieces', word('a/../:', '-aaaaaaaa')],
+    ['the home written many times', word('$HOME/', '-aaaaaaaa')],
+    ['names of the store, each a letter too long', word('/home/alice/.local/share/minituix')],
+  ])('%s', (_name, token) => {
+    const parsed = parsedOf({ name: 'cat', argv: ['cat', token] });
+    checkHardFloor(parsed, [], alice);
+    expect(fastest(() => checkHardFloor(parsed, [], alice))).toBeLessThan(50);
+  });
+});
+
 describe('the later tokens of an opaque argument runner are judged once each', () => {
   // The first token that makes a later candidate unsafe decides the reason, in the order egress,
   // device path, delete, secret.
@@ -162,7 +182,8 @@ describe('the brace-expansion test is linear in a run of commas', () => {
   });
 });
 
-describe('the brace-expansion scan agrees with the form it replaced', () => {
+// What bash makes of every short text is in `shell-against-real.test.ts`; `{a,{b}` is a false alarm, which is allowed.
+describe('the brace-expansion scan reads', () => {
   it.each([
     ['{a,b}', true],
     ['{1..3}', true],
@@ -173,11 +194,15 @@ describe('the brace-expansion scan agrees with the form it replaced', () => {
     ['{a}', false],
     ['{a,b', false],
     ['a,b}', false],
-    ['{a,{b}', false],
+    ['{a,{b}', true],
+    ['{a,{}}', true],
+    ['{{},a}', true],
+    ['{},}', true],
+    ['{1}..{0}', false],
     ['{.}', false],
     ['{a.b}', false],
     ['', false],
-  ] as const)('reads %j as %s', (text, expected) => {
+  ] as const)('%j as %s', (text, expected) => {
     expect(hasBraceExpansion(text)).toBe(expected);
   });
 });

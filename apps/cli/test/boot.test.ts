@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  LEAVE_WAIT_MS,
   createFileDiagnostics,
   detectEnv,
   openLogFile,
@@ -179,7 +180,6 @@ function fakeProcess(): {
   const signals: TerminatingSignal[] = [];
   const exits: number[] = [];
   const proc: ProcessPort = {
-    pid: 4242,
     onExit: (listener) => {
       exitListeners.push(listener);
     },
@@ -189,6 +189,9 @@ function fakeProcess(): {
     },
     onCrash: (listener) => {
       crashListeners.push(listener);
+    },
+    ignoreOutputErrors: () => {
+      events.push('quiet');
     },
     raise: (signal) => {
       events.push(`raise:${signal}`);
@@ -212,59 +215,104 @@ function fakeProcess(): {
 const ESC = String.fromCharCode(27);
 const identity = (text: string): string => text;
 
-describe('registerTerminalRestore', () => {
-  it('shows the cursor exactly once and does not leave an alternate screen it never entered', () => {
-    const writes: string[] = [];
-    const term = registerTerminalRestore({
-      out: { write: (s) => writes.push(s) },
-      proc: fakeProcess().proc,
-      formatCrash: identity,
-    });
-    term.restore();
-    term.restore();
-    expect(writes).toEqual([`${ESC}[?25h`]);
+// An action that ends when the row says so.
+function pending(): { promise: Promise<void>; end: () => void; fail: () => void } {
+  let end = (): void => {};
+  let fail = (): void => {};
+  const promise = new Promise<void>((resolve, reject) => {
+    end = resolve;
+    fail = () => reject(new Error('the action failed'));
+  });
+  return { promise, end, fail };
+}
+
+const turn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+
+// The way out over the fake process, with everything it does in one list.
+function leaving(over: { formatCrash?: (text: string) => string } = {}) {
+  const fake = fakeProcess();
+  const err: string[] = [];
+  const term = registerTerminalRestore({
+    out: { write: (s) => fake.events.push(s === `${ESC}[?25h` ? 'terminal' : s) },
+    err: {
+      write: (s) => {
+        err.push(s);
+        fake.events.push('text');
+      },
+    },
+    proc: fake.proc,
+    formatCrash: over.formatCrash ?? identity,
+  });
+  return { ...fake, term, err };
+}
+
+describe('leave', () => {
+  it('shows the cursor exactly once and does not leave an alternate screen it never entered', async () => {
+    const { term, events } = leaving();
+    await term.leave();
+    await term.leave();
+    expect(events).toEqual(['quiet', 'terminal']);
   });
 
-  it('leaves the alternate screen only when the renderer marked it entered', () => {
-    const writes: string[] = [];
-    const term = registerTerminalRestore({
-      out: { write: (s) => writes.push(s) },
-      proc: fakeProcess().proc,
-      formatCrash: identity,
-    });
+  it('leaves the alternate screen only when the renderer marked it entered', async () => {
+    const { term, events } = leaving();
     term.markAltScreen(true);
-    term.restore();
-    expect(writes).toEqual([`${ESC}[?1049l${ESC}[?25h`]);
+    await term.leave();
+    expect(events).toEqual(['quiet', `${ESC}[?1049l${ESC}[?25h`]);
   });
 
-  it('runs the cancel hook once, before the restore write', () => {
-    const order: string[] = [];
-    const term = registerTerminalRestore({
-      out: { write: () => order.push('restore') },
-      proc: fakeProcess().proc,
-      formatCrash: identity,
-    });
-    term.onBeforeExit(() => order.push('cancel'));
-    term.restore();
-    term.restore();
-    expect(order).toEqual(['cancel', 'restore']);
+  it('runs the hook once, after output errors are ignored and before the terminal is touched', async () => {
+    const { term, events } = leaving();
+    term.onBeforeExit(() => void events.push('stop'));
+    await term.leave();
+    await term.leave();
+    expect(events).toEqual(['quiet', 'stop', 'terminal']);
   });
 
-  it('still restores when the cancel hook throws', () => {
-    const writes: string[] = [];
-    const term = registerTerminalRestore({
-      out: { write: (s) => writes.push(s) },
-      proc: fakeProcess().proc,
-      formatCrash: identity,
-    });
+  it('gives the terminal back at once and settles only when the action has ended', async () => {
+    const { term, events } = leaving();
+    const action = pending();
+    term.onBeforeExit(() => action.promise);
+    const left = term.leave().then(() => events.push('left'));
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal']);
+    action.end();
+    await left;
+    expect(events).toEqual(['quiet', 'terminal', 'left']);
+  });
+
+  it('settles as soon as the action fails', async () => {
+    const { term } = leaving();
+    const action = pending();
+    term.onBeforeExit(() => action.promise);
+    const start = performance.now();
+    const left = term.leave();
+    action.fail();
+    await expect(left).resolves.toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('waits two and a half seconds for an action that never ends, and no longer', async () => {
+    expect(LEAVE_WAIT_MS).toBe(2500);
+    const { term } = leaving();
+    term.onBeforeExit(() => new Promise<void>(() => {}));
+    const start = performance.now();
+    await term.leave();
+    const waited = performance.now() - start;
+    expect(waited).toBeGreaterThan(2400);
+    expect(waited).toBeLessThan(4000);
+  });
+
+  it('still gives the terminal back when the hook throws', async () => {
+    const { term, events } = leaving();
     term.onBeforeExit(() => {
-      throw new Error('cancel failed');
+      throw new Error('stop failed');
     });
-    expect(() => term.restore()).not.toThrow();
-    expect(writes).toEqual([`${ESC}[?25h`]);
+    await term.leave();
+    expect(events).toEqual(['quiet', 'terminal']);
   });
 
-  it('swallows a failing restore write, since stdout may be closed at crash time', () => {
+  it('swallows a failing write, since stdout may be closed', async () => {
     const term = registerTerminalRestore({
       out: {
         write: () => {
@@ -274,126 +322,196 @@ describe('registerTerminalRestore', () => {
       proc: fakeProcess().proc,
       formatCrash: identity,
     });
-    expect(() => term.restore()).not.toThrow();
-  });
-
-  it('restores once across the exit event and a later signal', () => {
-    const writes: string[] = [];
-    const fake = fakeProcess();
-    registerTerminalRestore({
-      out: { write: (s) => writes.push(s) },
-      proc: fake.proc,
-      formatCrash: identity,
-    });
-    fake.fireExit();
-    fake.fireSignal('SIGINT');
-    expect(writes).toHaveLength(1);
-  });
-
-  it('registers for all three terminating signals', () => {
-    const fake = fakeProcess();
-    registerTerminalRestore({ out: { write: () => {} }, proc: fake.proc, formatCrash: identity });
-    expect([...fake.signals].sort()).toEqual(['SIGHUP', 'SIGINT', 'SIGTERM']);
-  });
-
-  it('on a signal: cancels, restores, then re-raises the same signal', () => {
-    const fake = fakeProcess();
-    const term = registerTerminalRestore({
-      out: { write: () => fake.events.push('restore') },
-      proc: fake.proc,
-      formatCrash: identity,
-    });
-    term.onBeforeExit(() => fake.events.push('cancel'));
-    fake.fireSignal('SIGTERM');
-    expect(fake.events).toEqual(['cancel', 'restore', 'raise:SIGTERM']);
+    await expect(term.leave()).resolves.toBeUndefined();
   });
 });
 
-describe('registerTerminalRestore: crash path', () => {
+describe('a terminating signal', () => {
+  it('is listened to for all three', () => {
+    expect([...leaving().signals].sort()).toEqual(['SIGHUP', 'SIGINT', 'SIGTERM']);
+  });
+
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
+    '%s: stops the run, gives the terminal back, waits, then sends the same signal',
+    async (signal) => {
+      const { term, events, fireSignal } = leaving();
+      const action = pending();
+      term.onBeforeExit(() => {
+        events.push('stop');
+        return action.promise;
+      });
+      fireSignal(signal);
+      await turn();
+      expect(events).toEqual(['quiet', 'stop', 'terminal']);
+      action.end();
+      await turn();
+      expect(events).toEqual(['quiet', 'stop', 'terminal', `raise:${signal}`]);
+    },
+  );
+
+  it('ends at once when nothing runs, as before the run is built', async () => {
+    const { events, fireSignal } = leaving();
+    fireSignal('SIGINT');
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal', 'raise:SIGINT']);
+  });
+
+  it.each(['SIGTERM', 'SIGHUP'] as const)('a repeated %s changes nothing', async (signal) => {
+    const { term, events, fireSignal } = leaving();
+    const action = pending();
+    term.onBeforeExit(() => action.promise);
+    fireSignal(signal);
+    fireSignal(signal);
+    fireSignal('SIGHUP');
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal']);
+    action.end();
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal', `raise:${signal}`]);
+  });
+
+  it('a second Ctrl-C ends the wait at once', () => {
+    const { term, events, fireSignal } = leaving();
+    term.onBeforeExit(() => pending().promise);
+    fireSignal('SIGINT');
+    expect(events).toEqual(['quiet', 'terminal']);
+    fireSignal('SIGINT');
+    expect(events).toEqual(['quiet', 'terminal', 'raise:SIGINT']);
+  });
+
+  it('Ctrl-C ends the wait of the normal way out at once, and SIGTERM waits with it', async () => {
+    const first = leaving();
+    first.term.onBeforeExit(() => pending().promise);
+    void first.term.leave();
+    first.fireSignal('SIGINT');
+    expect(first.events).toEqual(['quiet', 'terminal', 'raise:SIGINT']);
+
+    const second = leaving();
+    const action = pending();
+    second.term.onBeforeExit(() => action.promise);
+    void second.term.leave();
+    second.fireSignal('SIGTERM');
+    await turn();
+    expect(second.events).toEqual(['quiet', 'terminal']);
+    action.end();
+    await turn();
+    expect(second.events).toEqual(['quiet', 'terminal', 'raise:SIGTERM']);
+  });
+
+  it('ends with 1 when the system cannot send the signal again', async () => {
+    const fake = fakeProcess();
+    registerTerminalRestore({
+      out: { write: () => {} },
+      proc: {
+        ...fake.proc,
+        raise: () => {
+          throw new Error('ENOSYS');
+        },
+      },
+      formatCrash: identity,
+    });
+    fake.fireSignal('SIGHUP');
+    await turn();
+    expect(fake.exits).toEqual([1]);
+  });
+
+  it('after the exit event nothing is written twice', () => {
+    const { events, fireExit, fireSignal } = leaving();
+    fireExit();
+    fireSignal('SIGTERM');
+    expect(events).toEqual(['quiet', 'terminal']);
+  });
+});
+
+describe('a crash', () => {
   const sanitise = (text: string): string => text.replaceAll(ESC, '?').slice(0, 200);
 
-  it('restores, writes the formatted stack to stderr, then exits 1', () => {
-    const fake = fakeProcess();
-    const err: string[] = [];
-    registerTerminalRestore({
-      out: { write: () => fake.events.push('restore') },
-      err: { write: (s) => err.push(s) },
-      proc: fake.proc,
-      formatCrash: sanitise,
-    });
-    const crash = new Error(`bad ${ESC}[2J message`);
-    fake.fireCrash(crash);
-    expect(fake.events).toEqual(['restore', 'exit:1']);
-    expect(err).toHaveLength(1);
+  it('gives the terminal back, writes the formatted stack, waits, then exits 1', async () => {
+    const { term, events, err, fireCrash } = leaving({ formatCrash: sanitise });
+    const action = pending();
+    term.onBeforeExit(() => action.promise);
+    fireCrash(new Error(`bad ${ESC}[2J message`));
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal', 'text']);
     expect(err[0]).toContain('bad ?[2J message');
     expect(err[0]?.endsWith('\n')).toBe(true);
+    action.end();
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal', 'text', 'exit:1']);
+  });
+
+  it('a second one during the wait is cleaned and written, and changes nothing else', async () => {
+    const { term, events, err, fireCrash } = leaving({ formatCrash: sanitise });
+    const action = pending();
+    term.onBeforeExit(() => action.promise);
+    fireCrash(new Error('first'));
+    fireCrash(new Error(`second ${ESC}[2J`));
+    expect(err).toHaveLength(2);
+    expect(err[1]).toContain('second ?[2J');
+    action.end();
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal', 'text', 'text', 'exit:1']);
+  });
+
+  it('one during the wait for a signal leaves the status to the signal', async () => {
+    const { term, events, fireCrash, fireSignal } = leaving();
+    const action = pending();
+    term.onBeforeExit(() => action.promise);
+    fireSignal('SIGTERM');
+    fireCrash(new Error('late'));
+    action.end();
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal', 'text', 'raise:SIGTERM']);
+  });
+
+  it('one during the normal way out ends with 1', async () => {
+    const { term, events, fireCrash } = leaving();
+    const action = pending();
+    term.onBeforeExit(() => action.promise);
+    void term.leave();
+    fireCrash(new Error('late'));
+    action.end();
+    await turn();
+    expect(events).toEqual(['quiet', 'terminal', 'text', 'exit:1']);
   });
 
   it('only the injected formatter keeps a terminal escape out of stderr', () => {
     const run = (formatCrash: (text: string) => string): string => {
-      const fake = fakeProcess();
-      const err: string[] = [];
-      registerTerminalRestore({
-        out: { write: () => {} },
-        err: { write: (s) => err.push(s) },
-        proc: fake.proc,
-        formatCrash,
-      });
-      fake.fireCrash(new Error(`hostile ${ESC}[2J`));
+      const { err, fireCrash } = leaving({ formatCrash });
+      fireCrash(new Error(`hostile ${ESC}[2J`));
       return err.join('');
     };
     expect(run(sanitise)).not.toContain(ESC);
     expect(run(identity)).toContain(ESC);
   });
 
-  it('formats a non-Error reason with String()', () => {
-    const fake = fakeProcess();
-    const err: string[] = [];
-    registerTerminalRestore({
-      out: { write: () => {} },
-      err: { write: (s) => err.push(s) },
-      proc: fake.proc,
-      formatCrash: identity,
-    });
-    fake.fireCrash('plain reason');
+  it('formats a reason that is no Error with String()', () => {
+    const { err, fireCrash } = leaving();
+    fireCrash('plain reason');
     expect(err).toEqual(['plain reason\n']);
   });
 
-  it('uses a fixed line when the reason cannot be turned into text, and still exits 1', () => {
-    const fake = fakeProcess();
-    const err: string[] = [];
-    registerTerminalRestore({
-      out: { write: () => {} },
-      err: { write: (s) => err.push(s) },
-      proc: fake.proc,
-      formatCrash: identity,
-    });
-    fake.fireCrash({
+  it('uses a fixed line when the reason cannot be turned into text, or the formatter throws', async () => {
+    const first = leaving();
+    first.fireCrash({
       toString: () => {
         throw new Error('no text');
       },
     });
-    expect(err).toEqual(['unexpected failure\n']);
-    expect(fake.exits).toEqual([1]);
-  });
-
-  it('uses the fixed line when the formatter itself throws', () => {
-    const fake = fakeProcess();
-    const err: string[] = [];
-    registerTerminalRestore({
-      out: { write: () => {} },
-      err: { write: (s) => err.push(s) },
-      proc: fake.proc,
+    const second = leaving({
       formatCrash: () => {
         throw new Error('format failed');
       },
     });
-    fake.fireCrash(new Error('x'));
-    expect(err).toEqual(['unexpected failure\n']);
-    expect(fake.exits).toEqual([1]);
+    second.fireCrash(new Error('x'));
+    await turn();
+    for (const one of [first, second]) {
+      expect(one.err).toEqual(['unexpected failure\n']);
+      expect(one.exits).toEqual([1]);
+    }
   });
 
-  it('still exits 1 when stderr is closed', () => {
+  it('still exits 1 when stderr is closed', async () => {
     const fake = fakeProcess();
     registerTerminalRestore({
       out: { write: () => {} },
@@ -406,6 +524,7 @@ describe('registerTerminalRestore: crash path', () => {
       formatCrash: identity,
     });
     expect(() => fake.fireCrash(new Error('x'))).not.toThrow();
+    await turn();
     expect(fake.exits).toEqual([1]);
   });
 });

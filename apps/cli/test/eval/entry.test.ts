@@ -60,12 +60,12 @@ describe('guardCrashes', () => {
     const listeners: Array<(reason: unknown) => void> = [];
     const exits: number[] = [];
     const proc: ProcessPort = {
-      pid: 1,
       onExit: () => {},
       onSignal: () => {},
       onCrash: (listener) => {
         listeners.push(listener);
       },
+      ignoreOutputErrors: () => {},
       raise: () => {},
       exit: (code) => {
         exits.push(code);

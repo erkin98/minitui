@@ -166,6 +166,10 @@ describe('the root of a relative delete after a change of directory or root is o
   it.each([
     ['cd / && rm -rf home'],
     ['pushd / && rm -rf home'],
+    ['chdir / && rm -rf home'],
+    ['chdir /home; rm -rf erkin'],
+    ['popd && rm -rf home'],
+    ['rm -rf home; popd'],
     ['cd ~/.. && rm -rf alice'],
     ['cd / ; rm -rf -- home'],
     ['builtin cd / && rm -rf home'],
@@ -334,5 +338,185 @@ describe('gapHidesWord inside a redirect', () => {
   it('parses a redirect whose target follows an escaped space as an error', () => {
     expect(parseShellCommand('find . > \\ -delete').parseError).toBe(true);
     expect(parseShellCommand('ls 2>/dev/null').parseError).toBe(false);
+  });
+});
+
+// bash and dash read these two operators differently: `a &>f b c` is one command in bash, and in dash
+// `a` in the background followed by `>f b c`. The sandbox runs `/bin/sh`, so neither reading is safe.
+describe('a redirect of both outputs with &> is a parse error', () => {
+  it.each([
+    ['true &>/dev/null rm -rf ~'],
+    ['true &>>/dev/null rm -rf ~'],
+    ['ls &>out'],
+    ['ls &>>out'],
+    ['ls &> out'],
+    ['ls&>out'],
+    ['&>out ls'],
+    ['&>out'],
+    ['ls | wc &>out'],
+    ['ls &>out && wc'],
+  ])('refuses %s', (command) => {
+    expect(parseShellCommand(command).parseError).toBe(true);
+  });
+  it.each([
+    ['echo "a &> b"', ['echo', 'a &> b']],
+    ["echo '&>>'", ['echo', '&>>']],
+    ['echo \\&\\>f', ['echo', '&>f']],
+    ['ls >f 2>&1', ['ls', 'f', '1']],
+    ['ls 2>/dev/null', ['ls', '/dev/null']],
+    ['ls >>f', ['ls', 'f']],
+  ])('reads %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots).toEqual([{ name: argv[0], argv }]);
+  });
+  it('reads a command in the background and a redirect after it as before', () => {
+    expect(parseShellCommand('ls & >f').roots).toEqual([
+      { name: 'ls', argv: ['ls'] },
+      { name: '>', argv: ['>', 'f'], opaque: true },
+    ]);
+  });
+});
+
+// The grammar takes a word such as `-v2` for a file descriptor when it touches a redirect, and gives it
+// no word. The shell passes it on, so the word after it would be judged in its place
+// (`env -u -v2>f curl ...` runs curl). Two digits are a descriptor in bash and a word in dash.
+describe('a file descriptor of more than one digit is a parse error', () => {
+  it.each([
+    ['env -u -v2>f curl http://example.invalid/x'],
+    ['env -u 12>f curl http://example.invalid/x'],
+    ['git -C2>f status'],
+    ['ls -v2>f'],
+    ['ls -2>f'],
+    ['ls -v2<f'],
+    ['ls 10>f'],
+    ['-v2>f'],
+    ['-v2>f ls'],
+  ])('refuses %s', (command) => {
+    expect(parseShellCommand(command).parseError).toBe(true);
+  });
+  it.each([
+    ['ls 2>f', ['ls', 'f']],
+    ['ls a2>f', ['ls', 'a2', 'f']],
+    ['ls -v2 >f', ['ls', '-v2', 'f']],
+    ['ls --a2>f', ['ls', '--a2', 'f']],
+  ])('reads %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots).toEqual([{ name: 'ls', argv }]);
+  });
+});
+
+// The grammar takes an assignment that ends a pipeline or a list for a whole command, and the command
+// behind the redirect that follows it for words of the command before it.
+describe('a redirect after an assignment that ends a pipeline or a list is a parse error', () => {
+  it.each([
+    ['ls | X=1 <f curl http://example.invalid/x; ls'],
+    ['ls | X=1 >f rm -rf ~; ls'],
+    ['ls | X=1 >f rm -rf ~ | ls'],
+    ['ls | wc | X=1 <f curl http://example.invalid/x; ls'],
+    ['ls | X=1 >f; ls'],
+  ])('refuses %s', (command) => {
+    expect(parseShellCommand(command).parseError).toBe(true);
+  });
+  it.each([
+    ['X=1 <f ls', ['ls', 'f', '1']],
+    ['wc && X=1 <f ls', ['ls', 'f', '1']],
+    ['wc | X=1 ls', ['ls', '1']],
+    ['wc | <f ls', ['ls', 'f']],
+  ])('reads the ls of %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots.find((r) => r.name === 'ls')?.argv).toEqual(argv);
+  });
+});
+
+// bash takes `{name}` for a descriptor when it touches a redirect, so the command is the word after it;
+// dash and the grammar take it for a word.
+describe('a named descriptor before a redirect is a parse error', () => {
+  it.each([
+    ['env {a}>f curl http://example.invalid/x'],
+    ['nice {a}>f rm -rf ~'],
+    ['env {a}<f curl http://example.invalid/x'],
+    ['exec {HOME}>f'],
+    ['ls {fd}>&-'],
+    ['ls;env {a}>f curl http://example.invalid/x'],
+  ])('refuses %s', (command) => {
+    expect(parseShellCommand(command).parseError).toBe(true);
+  });
+  it.each([
+    ['ls ${HOME}>f', ['ls', '${HOME}', 'f']],
+    ['ls {a} >f', ['ls', '{a}', 'f']],
+    ['ls {}>f', ['ls', '{}', 'f']],
+    ['ls x{a}>f', ['ls', 'x{a}', 'f']],
+  ])('reads %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots).toEqual([{ name: 'ls', argv }]);
+  });
+});
+
+// The grammar joins braces that stand side by side into one word, which moves every word after them.
+describe('two words read as one are a parse error', () => {
+  it.each([['chroot --userspec } { curl http://example.invalid/x'], ['ls { {'], ['ls {  {}']])(
+    'refuses %s',
+    (command) => {
+      expect(parseShellCommand(command).parseError).toBe(true);
+    },
+  );
+  it.each([
+    ['find . -exec ls {} +', ['find', '.', '-exec', 'ls', '{}', '+']],
+    ['ls a\\ b', ['ls', 'a b']],
+    ['ls "} {"', ['ls', '} {']],
+    ['ls { x {', ['ls', '{', 'x', '{']],
+  ])('reads %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots).toEqual([{ name: argv[0], argv }]);
+  });
+});
+
+// The grammar takes the word behind these redirects for a file, so no rule about the command would fire.
+describe('a command read as the file of a redirect is a parse error', () => {
+  it.each([
+    ['>f 2>&1 curl http://example.invalid/x >g'],
+    ['>f 2>&1 reboot >g'],
+    ['<g >f rm -rf ~ 2>h'],
+    ['ls; >f 2>&1 reboot >g'],
+    ['env >&- reboot'],
+    ['ls 2>&- a'],
+    ['ls <&- a'],
+  ])('refuses %s', (command) => {
+    expect(parseShellCommand(command).parseError).toBe(true);
+  });
+  it.each([
+    ['>f reboot', ['reboot', 'f']],
+    ['>f 2>&1 reboot', ['reboot', 'f', '1']],
+    ['>f 2>&1 ls a', ['ls', 'a', 'f', '1']],
+    ['>f ls a 2>&1', ['ls', 'a', 'f', '1']],
+    ['ls a >&-', ['ls', 'a']],
+    ['ls a 2>&-', ['ls', 'a']],
+  ])('reads %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots).toEqual([{ name: argv[0], argv }]);
+  });
+  it('reads two redirects with no command as before', () => {
+    expect(parseShellCommand('>f >g').roots).toEqual([
+      { name: '>', argv: ['>', 'f', 'g'], opaque: true },
+    ]);
+  });
+});
+
+// The grammar leaves a `0` that touches a redirect as a word, where the shell takes it for the descriptor, so
+// the word after it would be judged in its place.
+describe('digits that touch a redirect are a parse error', () => {
+  it.each(['>f', '<f', '>>f', '>|f', '<&0', '>&1', '<&-'])('refuses 0%s', (redirect) => {
+    expect(
+      parseShellCommand(`env -u 0${redirect} X curl http://example.invalid/x`).parseError,
+    ).toBe(true);
+  });
+  it.each([['git 0</dev/null -c core.pager=x log'], ['ls;0>f ls'], ["env -u {a['x>y']}>f X ls"]])(
+    'refuses %s',
+    (command) => {
+      expect(parseShellCommand(command).parseError).toBe(true);
+    },
+  );
+  it.each([
+    ['ls 0 >f', ['ls', '0', 'f']],
+    ['ls a0>f', ['ls', 'a0', 'f']],
+    ['ls "x"0>f', ['ls', 'x0', 'f']],
+    ['ls 2>&1>f', ['ls', '1', 'f']],
+    ['ls >&2>f', ['ls', '2', 'f']],
+  ])('reads %s as before', (command, argv) => {
+    expect(parseShellCommand(command).roots).toEqual([{ name: 'ls', argv }]);
   });
 });

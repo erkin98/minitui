@@ -12,3 +12,5 @@ pnpm-workspace.yaml
 coverage/**
 node_modules/
 test/eslint-boundary-fixture/
+# hostile programs, kept as they were tried
+packages/exec/test/fixtures/engine/

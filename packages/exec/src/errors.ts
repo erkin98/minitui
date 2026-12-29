@@ -23,3 +23,22 @@ export class BinNotFoundError extends MinituiError {
 export class FfmpegSpecError extends MinituiError {
   override readonly name = 'FfmpegSpecError';
 }
+
+// Closed engine error types.
+/** Why an app is not given a folder. The same in every mode. */
+export type FolderRefusal =
+  | 'cannot be listed'
+  | 'holds too much'
+  | 'can hold secrets'
+  | 'is too wide';
+
+/** An app is not given the picked folder; thrown before any process starts. */
+export class EngineFolderError extends MinituiError {
+  override readonly name = 'EngineFolderError';
+  constructor(
+    readonly why: FolderRefusal,
+    options?: ErrorOptions,
+  ) {
+    super(`the folder ${why}`, options);
+  }
+}

@@ -44,8 +44,8 @@ export function summarizeEnvelope(first: ValidationEnvelope, last: ValidationEnv
 
 /**
  * The patch-line text of the agent's run, read from the normalized event stream. A run-error is thrown
- * and not dropped: by the time it reaches this stream the retries inside the session are spent, so asking
- * again would only meet the same dead provider. The token usage of a finished run is reported on the side.
+ * and not dropped: the session has made its own retries, which it can only do before the first word has
+ * arrived, and nothing here asks again. The token usage of a finished run is reported on the side.
  */
 export async function* specTextOf(
   handle: RunHandle,

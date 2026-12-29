@@ -1,6 +1,6 @@
 /* global console, process */
 import { ESLint } from 'eslint';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { createVitest } from 'vitest/node';
@@ -161,23 +161,42 @@ const projects = await resolveProjects({ root });
 // Zero-project floor mirroring the lint-half guard: if the project globs ever stop resolving, the
 // check would cover nothing and pass vacuously.
 if (projects.length === 0) throw new Error(ZERO_MATCH);
-// Floor: one project per package config, plus the root and release-scripts projects. A project glob that
-// quietly stopped matching would otherwise leave the guard checking a shorter list.
-const packageConfigs = readdirSync(join(root, 'packages'), { withFileTypes: true }).filter(
-  (entry) =>
-    entry.isDirectory() && existsSync(join(root, 'packages', entry.name, 'vitest.config.ts')),
-).length;
-const floor = packageConfigs + 2;
-if (projects.length < floor) {
-  throw new Error(
-    `lint:test-policy resolved ${projects.length} vitest projects, at least ${floor} expected (one per packages/*/vitest.config.ts plus root and release-scripts): a project went missing`,
-  );
+// The projects by name, written out. A count taken from the configs that exist falls together with a config
+// that is deleted or renamed, and that package's tests would then leave every run without a sound. A new
+// package with tests adds its name here.
+const PROJECTS = [
+  '@minitui/agent-core',
+  '@minitui/catalog',
+  '@minitui/cli',
+  '@minitui/exec',
+  '@minitui/renderer-core',
+  '@minitui/renderer-ink',
+  '@minitui/runtime-host',
+  '@minitui/sanitizer',
+  '@minitui/spec',
+  '@minitui/test-kit',
+  '@minitui/transport',
+  '@minitui/types',
+  'integration-tests',
+  'release-scripts',
+  'root',
+];
+const projectFaults = (names) => [
+  ...PROJECTS.filter((name) => !names.includes(name)).map((name) => `${name} is missing`),
+  ...names.filter((name) => !PROJECTS.includes(name)).map((name) => `${name} is not in the list`),
+];
+// Positive control: one name taken out and one put in are both reported, and the list itself is clean.
+if (
+  projectFaults(PROJECTS).length !== 0 ||
+  projectFaults(PROJECTS.slice(1)).length !== 1 ||
+  projectFaults([...PROJECTS, 'x']).length !== 1
+) {
+  throw new Error('lint:test-policy project list check is vacuous');
 }
-// The integration package's suites run in every test run, so its project must always resolve: a deleted or
-// renamed test/vitest.config.ts would otherwise drop every cross-package suite without a sound.
-if (!projects.some((project) => project.name === 'integration-tests')) {
+const faults = projectFaults(projects.map((project) => project.name));
+if (faults.length > 0) {
   throw new Error(
-    'lint:test-policy: no vitest project named integration-tests resolved (test/vitest.config.ts missing or renamed?)',
+    `lint:test-policy: the vitest projects are not the ones expected: ${faults.join(', ')} (a vitest.config.ts deleted or renamed, or a new package to add to PROJECTS)`,
   );
 }
 const offenders = projects.filter((project) => project.globals || project.includeSource > 0);
