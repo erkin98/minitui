@@ -40,10 +40,11 @@ async function leave(
   const child = spawn(
     process.execPath,
     ['--import', 'tsx', join(APP, 'test/support/leaving.ts'), folder, String(needs), ...crash],
-    // spelled out: with CI in it ink would draw nothing
+    // Spelled out: with CI in it ink would draw nothing. Without a size ink asks the terminal the tests run in, and
+    // the one of a git hook has none: every letter would get a line of its own.
     {
       cwd: APP,
-      env: { PATH: process.env.PATH ?? '', HOME: root },
+      env: { PATH: process.env.PATH ?? '', HOME: root, COLUMNS: '80', LINES: '24' },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
